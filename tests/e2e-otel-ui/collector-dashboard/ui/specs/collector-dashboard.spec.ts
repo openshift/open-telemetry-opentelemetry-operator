@@ -87,7 +87,7 @@ test.describe('OpenTelemetry Collector dashboard', () => {
     expect(await dashboard.variableOptions('span receiver')).toContain('otlp');
     expect(await dashboard.variableOptions('span processor')).toContain('memory_limiter');
     expect(await dashboard.variableOptions('metric processor')).toContain('memory_limiter');
-    expect(await dashboard.variableOptions('namespace')).toContain(namespace);
+    expect(await dashboard.variableOptions('otel_namespace')).toContain(namespace);
     expect(await dashboard.variableOptions('collector instance')).toEqual(
       expect.arrayContaining(['All', COLLECTOR_SERVICE, SECOND_COLLECTOR_SERVICE]),
     );
@@ -114,8 +114,8 @@ test.describe('OpenTelemetry Collector dashboard', () => {
   test('the namespace variable keeps the collectors of that namespace', async ({ page }) => {
     const dashboard = new CollectorDashboardPage(page);
     await dashboard.open();
-    await dashboard.selectVariable('namespace', namespace);
-    await expect(page).toHaveURL(new RegExp(`[?&]namespace=${namespace}`));
+    await dashboard.selectVariable('otel_namespace', namespace);
+    await expect(page).toHaveURL(new RegExp(`[?&]otel_namespace=${namespace}`));
 
     const memory = PANELS.find((panel) => panel.title.startsWith('Total physical memory'))!;
     const panel = await dashboard.reveal(memory);
