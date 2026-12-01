@@ -1034,8 +1034,8 @@
     ]
   },
   "time": {
-    "from": "2024-02-27T17:13:44.201Z",
-    "to": "2024-02-27T17:43:44.201Z"
+    "from": "now-30m",
+    "to": "now"
   },
   "timepicker": {
     "refresh_intervals": [
