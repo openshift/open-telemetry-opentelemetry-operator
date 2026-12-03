@@ -4,6 +4,7 @@ metadata:
   name: must-gather
 spec:
   namespace: chainsaw-must-gather
+  concurrent: false
   steps:
   - name: Install Target Allocator
     try:
