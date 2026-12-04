@@ -55,7 +55,7 @@
           "steppedLine": false,
           "targets": [
             {
-              "expr": "rate(otelcol_receiver_accepted_metric_points{receiver=~\"$metric receiver\",namespace=~\"$namespace\",service=~\"$collector instance\"}[1m])",
+              "expr": "rate(otelcol_receiver_accepted_metric_points{receiver=~\"$metric receiver\",namespace=~\"$otel_namespace\",service=~\"$collector instance\"}[1m])",
               "format": "time_series",
               "interval": "",
               "intervalFactor": 1,
@@ -63,7 +63,7 @@
               "refId": "A"
             },
             {
-              "expr": "rate(otelcol_receiver_refused_metric_points{receiver=~\"$metric receiver\",namespace=~\"$namespace\",service=~\"$collector instance\"}[1m])",
+              "expr": "rate(otelcol_receiver_refused_metric_points{receiver=~\"$metric receiver\",namespace=~\"$otel_namespace\",service=~\"$collector instance\"}[1m])",
               "interval": "",
               "legendFormat": "{{ receiver }}/{{service}}/{{namespace}} refused/ sec",
               "refId": "B"
@@ -140,7 +140,7 @@
           "steppedLine": false,
           "targets": [
             {
-              "expr": "rate(otelcol_exporter_sent_metric_points{exporter=~\"$metric exporter\",namespace=~\"$namespace\",service=~\"$collector instance\"}[1m])",
+              "expr": "rate(otelcol_exporter_sent_metric_points{exporter=~\"$metric exporter\",namespace=~\"$otel_namespace\",service=~\"$collector instance\"}[1m])",
               "format": "time_series",
               "interval": "",
               "intervalFactor": 1,
@@ -148,7 +148,7 @@
               "refId": "A"
             },
             {
-              "expr": "rate(otelcol_exporter_send_failed_metric_points{exporter=~\"$metric exporter\",namespace=~\"$namespace\",service=~\"$collector instance\"}[1m])",
+              "expr": "rate(otelcol_exporter_send_failed_metric_points{exporter=~\"$metric exporter\",namespace=~\"$otel_namespace\",service=~\"$collector instance\"}[1m])",
               "interval": "",
               "legendFormat": "{{ exporter }}/{{service}}/{{namespace}} failed/sec",
               "refId": "B"
@@ -225,7 +225,7 @@
           "steppedLine": false,
           "targets": [
             {
-              "expr": "rate(otelcol_processor_memory_limiter_accepted_metric_points{processor=~\"$metric processor\",namespace=~\"$namespace\",service=~\"$collector instance\"}[1m])",
+              "expr": "rate(otelcol_processor_memory_limiter_accepted_metric_points{processor=~\"$metric processor\",namespace=~\"$otel_namespace\",service=~\"$collector instance\"}[1m])",
               "format": "time_series",
               "interval": "",
               "intervalFactor": 1,
@@ -233,13 +233,13 @@
               "refId": "A"
             },
             {
-              "expr": "rate(otelcol_processor_memory_limiter_dropped_metric_points{processor=~\"$metric processor\",namespace=~\"$namespace\",service=~\"$collector instance\"}[1m])",
+              "expr": "rate(otelcol_processor_memory_limiter_dropped_metric_points{processor=~\"$metric processor\",namespace=~\"$otel_namespace\",service=~\"$collector instance\"}[1m])",
               "interval": "",
               "legendFormat": "{{processor}}/{{service}}/{{namespace}} | dropped",
               "refId": "B"
             },
             {
-              "expr": "rate(otelcol_processor_memory_limiter_refused_metric_points{processor=~\"$metric processor\",namespace=~\"$namespace\",service=~\"$collector instance\"}[1m])",
+              "expr": "rate(otelcol_processor_memory_limiter_refused_metric_points{processor=~\"$metric processor\",namespace=~\"$otel_namespace\",service=~\"$collector instance\"}[1m])",
               "interval": "",
               "legendFormat": "{{processor}}/{{service}}/{{namespace}} | refused",
               "refId": "C"
@@ -328,7 +328,7 @@
           "steppedLine": false,
           "targets": [
             {
-              "expr": "rate(otelcol_receiver_accepted_spans{receiver=~\"$span receiver\",namespace=~\"$namespace\",service=~\"$collector instance\"}[1m])",
+              "expr": "rate(otelcol_receiver_accepted_spans{receiver=~\"$span receiver\",namespace=~\"$otel_namespace\",service=~\"$collector instance\"}[1m])",
               "format": "time_series",
               "interval": "",
               "intervalFactor": 1,
@@ -336,7 +336,7 @@
               "refId": "A"
             },
             {
-              "expr": "rate(otelcol_receiver_refused_spans{receiver=~\"$span receiver\",namespace=~\"$namespace\",service=~\"$collector instance\"}[1m])",
+              "expr": "rate(otelcol_receiver_refused_spans{receiver=~\"$span receiver\",namespace=~\"$otel_namespace\",service=~\"$collector instance\"}[1m])",
               "interval": "",
               "legendFormat": "{{ receiver }}/{{service}}/{{namespace}} refused/sec",
               "refId": "B"
@@ -413,7 +413,7 @@
           "steppedLine": false,
           "targets": [
             {
-              "expr": "rate(otelcol_exporter_sent_spans{exporter=~\"$span exporter\",namespace=~\"$namespace\",service=~\"$collector instance\"}[1m])",
+              "expr": "rate(otelcol_exporter_sent_spans{exporter=~\"$span exporter\",namespace=~\"$otel_namespace\",service=~\"$collector instance\"}[1m])",
               "format": "time_series",
               "interval": "",
               "intervalFactor": 1,
@@ -421,7 +421,7 @@
               "refId": "A"
             },
             {
-              "expr": "rate(otelcol_exporter_send_failed_spans{exporter=~\"$span exporter\",namespace=~\"$namespace\",service=~\"$collector instance\"}[1m])",
+              "expr": "rate(otelcol_exporter_send_failed_spans{exporter=~\"$span exporter\",namespace=~\"$otel_namespace\",service=~\"$collector instance\"}[1m])",
               "interval": "",
               "legendFormat": "{{ exporter }}/{{service}}/{{namespace}} failed/sec",
               "refId": "B"
@@ -498,7 +498,7 @@
           "steppedLine": false,
           "targets": [
             {
-              "expr": "rate(otelcol_processor_memory_limiter_accepted_spans{processor=~\"$span processor\",namespace=~\"$namespace\",service=~\"$collector instance\"}[1m])",
+              "expr": "rate(otelcol_processor_memory_limiter_accepted_spans{processor=~\"$span processor\",namespace=~\"$otel_namespace\",service=~\"$collector instance\"}[1m])",
               "format": "time_series",
               "interval": "",
               "intervalFactor": 1,
@@ -506,13 +506,13 @@
               "refId": "A"
             },
             {
-              "expr": "rate(otelcol_processor_memory_limiter_dropped_spans{processor=~\"$span processor\",namespace=~\"$namespace\",service=~\"$collector instance\"}[1m])",
+              "expr": "rate(otelcol_processor_memory_limiter_dropped_spans{processor=~\"$span processor\",namespace=~\"$otel_namespace\",service=~\"$collector instance\"}[1m])",
               "interval": "",
               "legendFormat": "{{processor}}/{{service}}/{{namespace}} | dropped",
               "refId": "B"
             },
             {
-              "expr": "rate(otelcol_processor_memory_limiter_refused_spans{processor=~\"$span processor\",namespace=~\"$namespace\",service=~\"$collector instance\"}[1m])",
+              "expr": "rate(otelcol_processor_memory_limiter_refused_spans{processor=~\"$span processor\",namespace=~\"$otel_namespace\",service=~\"$collector instance\"}[1m])",
               "interval": "",
               "legendFormat": "{{processor}}/{{service}}/{{namespace}} | refused",
               "refId": "C"
@@ -603,7 +603,7 @@
             {
               "editorMode": "code",
               "exemplar": true,
-              "expr": "otelcol_process_memory_rss{service=~\"$collector instance\",namespace=~\"$namespace\"}",
+              "expr": "otelcol_process_memory_rss{service=~\"$collector instance\",namespace=~\"$otel_namespace\"}",
               "format": "time_series",
               "hide": false,
               "interval": "$minstep",
@@ -684,7 +684,7 @@
           "steppedLine": false,
           "targets": [
             {
-              "expr": "otelcol_process_runtime_heap_alloc_bytes{service=~\"$collector instance\",namespace=~\"$namespace\"}",
+              "expr": "otelcol_process_runtime_heap_alloc_bytes{service=~\"$collector instance\",namespace=~\"$otel_namespace\"}",
               "format": "time_series",
               "interval": "",
               "intervalFactor": 1,
@@ -765,7 +765,7 @@
             {
               "editorMode": "code",
               "exemplar": true,
-              "expr": "rate(otelcol_process_cpu_seconds{service=~\"$collector instance\",namespace=~\"$namespace\"}[1m])*100",
+              "expr": "rate(otelcol_process_cpu_seconds{service=~\"$collector instance\",namespace=~\"$otel_namespace\"}[1m])*100",
               "format": "time_series",
               "hide": false,
               "interval": "$minstep",
@@ -994,7 +994,7 @@
         "includeAll": true,
         "label": null,
         "multi": false,
-        "name": "namespace",
+        "name": "otel_namespace",
         "options": [],
         "query": "label_values(otelcol_process_runtime_heap_alloc_bytes, namespace)",
         "refresh": 2,
