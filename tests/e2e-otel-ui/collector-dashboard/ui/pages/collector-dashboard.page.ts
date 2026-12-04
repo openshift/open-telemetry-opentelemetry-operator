@@ -85,7 +85,7 @@ export const VARIABLES = [
   'span receiver',
   'span processor',
   'metric processor',
-  'namespace',
+  'otel_namespace',
   'collector instance',
 ] as const;
 export type VariableName = (typeof VARIABLES)[number];
