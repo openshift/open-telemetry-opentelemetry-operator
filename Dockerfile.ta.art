@@ -1,6 +1,6 @@
 # Build the target-allocator binary
 # ART/doozer replaces this with the rhel-9-golang stream from ocp-build-data at rebase time
-FROM registry.redhat.io/openshift/golang-builder:golang-builder-v1.26-rhel9 AS builder
+FROM registry.redhat.io/openshift/golang-builder:golang-builder-v1.27-rhel9 AS builder
 
 WORKDIR /opt/app-root/src
 USER root
