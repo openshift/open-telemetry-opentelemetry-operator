@@ -64,12 +64,14 @@ test.describe('OpenTelemetry Collector dashboard', () => {
     }
   });
 
+  // The tests that check panel data set the namespace variable, because with "All" the console puts the
+  // literal ALL_OPTION_KEY into the queries. See https://issues.redhat.com/browse/OCPBUGS-135005.
   test.describe('panels show the metrics of the generated telemetry', () => {
     for (const panel of PANELS) {
       test(`${panel.row}: ${panel.title}`, async ({ page }) => {
         const dashboard = new CollectorDashboardPage(page);
         await expect(async () => {
-          await dashboard.open();
+          await dashboard.open({ namespace });
           await dashboard.expectPanelHasData(panel, namespace);
         }).toPass({ timeout: DATA_TIMEOUT, intervals: [5_000, 15_000, 30_000] });
       });
@@ -95,7 +97,7 @@ test.describe('OpenTelemetry Collector dashboard', () => {
 
   test('the collector instance variable filters the panels', async ({ page }) => {
     const dashboard = new CollectorDashboardPage(page);
-    await dashboard.open();
+    await dashboard.open({ namespace });
     const memory = PANELS.find((panel) => panel.title.startsWith('Total physical memory'))!;
     const panel = await dashboard.reveal(memory);
     await expect(panel).toContainText(`${COLLECTOR_SERVICE}/${namespace}`);
@@ -121,5 +123,16 @@ test.describe('OpenTelemetry Collector dashboard', () => {
     const panel = await dashboard.reveal(memory);
     await expect(panel).toContainText(`${COLLECTOR_SERVICE}/${namespace}`);
     await expect(panel).toContainText(`${SECOND_COLLECTOR_SERVICE}/${namespace}`);
+  });
+
+  // See https://issues.redhat.com/browse/OCPBUGS-135005.
+  test.fixme('the panels show data with the namespace variable set to All', async ({ page }) => {
+    const dashboard = new CollectorDashboardPage(page);
+    const memory = PANELS.find((panel) => panel.title.startsWith('Total physical memory'))!;
+    await expect(async () => {
+      await dashboard.open();
+      await dashboard.selectVariable('namespace', 'All');
+      await dashboard.expectPanelHasData(memory, namespace);
+    }).toPass({ timeout: DATA_TIMEOUT, intervals: [5_000, 15_000, 30_000] });
   });
 });
