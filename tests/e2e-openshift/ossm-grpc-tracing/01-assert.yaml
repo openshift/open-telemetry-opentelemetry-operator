@@ -1,0 +1,20 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ossm-collector-collector
+status:
+  readyReplicas: 1
+---
+# The collector pod must have 2 containers: the collector + istio-proxy sidecar.
+apiVersion: v1
+kind: Pod
+metadata:
+  labels:
+    app.kubernetes.io/component: opentelemetry-collector
+    app.kubernetes.io/managed-by: opentelemetry-operator
+spec:
+  containers:
+    - name: otc-container
+    - name: istio-proxy
+status:
+  phase: Running
