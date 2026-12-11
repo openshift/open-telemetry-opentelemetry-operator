@@ -24,14 +24,38 @@ spec:
           # request of the collector is cancelled, the key never exists and the traces are
           # dropped. Request a token with a generous timeout, so the key exists before the
           # collectors need it.
+          token_ok=false
           for i in $(seq 1 3); do
             if curl -sS --max-time 100 -u "$client_id:$client_secret" \
               -d grant_type=client_credentials -d audience=$client_id \
               http://hydra:4444/oauth2/token | grep -q access_token; then
-              exit 0
+              token_ok=true
+              break
             fi
             sleep 5
           done
-          echo "Hydra did not issue a token"
+          if [ "$token_ok" != true ]; then
+            echo "Hydra did not issue a token"
+            exit 1
+          fi
+
+          # The server collector's OIDC extension fetches the discovery document on
+          # startup with a hardcoded 5s HTTP timeout. If the response is slow the
+          # collector crashes and enters exponential backoff that can last 30+ minutes.
+          # Pre-warm the discovery and JWKS endpoints so they respond within that budget.
+          # See https://github.com/open-telemetry/opentelemetry-collector-contrib/pull/54190
+          jwks_uri=$(curl -sS --max-time 100 http://hydra:4444/.well-known/openid-configuration | grep -o '"jwks_uri":"[^"]*"' | cut -d'"' -f4)
+          if [ -z "$jwks_uri" ]; then
+            echo "OIDC discovery did not return a jwks_uri"
+            exit 1
+          fi
+          for i in $(seq 1 5); do
+            if curl -sS --max-time 3 "$jwks_uri" | grep -q keys; then
+              echo "OIDC discovery and JWKS endpoints are ready"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "JWKS endpoint did not respond in time"
           exit 1
       restartPolicy: Never
