@@ -25,8 +25,20 @@ import (
 // the ServiceAccount does not hold only while the stamp is valid.
 func (c CollectorWebhook) setAuthorizationStamp(ctx context.Context, otelcol *v1beta1.OpenTelemetryCollector) error {
 	req, reqErr := admission.RequestFromContext(ctx)
-	if reqErr != nil || c.reviewer == nil || !c.rbacFeatureEnabled() {
+	if reqErr != nil || c.reviewer == nil {
 		delete(otelcol.Annotations, rbac.AuthorizedRulesAnnotation)
+		return nil
+	}
+
+	// Without a check of the requester, only a stamp that the update leaves unchanged is kept.
+	// Reconciliation verifies such a stamp once automatic RBAC and the key are available.
+	current := otelcol.Annotations[rbac.AuthorizedRulesAnnotation]
+	old := oldCollector(req)
+	unchanged := old != nil && old.Annotations[rbac.AuthorizedRulesAnnotation] == current
+	if !c.rbacFeatureEnabled() {
+		if !unchanged {
+			delete(otelcol.Annotations, rbac.AuthorizedRulesAnnotation)
+		}
 		return nil
 	}
 	rules, saName, err := c.requiredRBAC(otelcol)
@@ -37,14 +49,8 @@ func (c CollectorWebhook) setAuthorizationStamp(ctx context.Context, otelcol *v1
 		delete(otelcol.Annotations, rbac.AuthorizedRulesAnnotation)
 		return nil
 	}
-
-	// Without a check of the requester, only a stamp that the update leaves unchanged is kept.
-	current := otelcol.Annotations[rbac.AuthorizedRulesAnnotation]
-	old := oldCollector(req)
-	unchanged := old != nil && old.Annotations[rbac.AuthorizedRulesAnnotation] == current
 	key := c.authorizationKey(ctx)
 	if key == nil {
-		// Reconciliation verifies the stamp when the key is available again.
 		if !unchanged {
 			delete(otelcol.Annotations, rbac.AuthorizedRulesAnnotation)
 		}
