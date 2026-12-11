@@ -10,10 +10,10 @@ import (
 	"strings"
 
 	"github.com/go-logr/logr"
-	authorizationv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/events"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -27,6 +27,8 @@ import (
 var (
 	errMultipleInstancesPossible = errors.New("multiple OpenTelemetry Instrumentation instances available, cannot determine which one to select")
 	errNoInstancesAvailable      = errors.New("no OpenTelemetry Instrumentation instances available")
+
+	instrumentations = schema.GroupResource{Group: v1alpha1.GroupVersion.Group, Resource: "instrumentations"}
 )
 
 type instPodMutator struct {
@@ -380,14 +382,15 @@ func (pm *instPodMutator) getInstrumentationInstance(ctx context.Context, ns cor
 	var instNamespacedName types.NamespacedName
 	if instNamespace, instName, namespaced := strings.Cut(instValue, "/"); namespaced {
 		instNamespacedName = types.NamespacedName{Name: instName, Namespace: instNamespace}
-		// An Instrumentation named in another namespace carries that namespace's
-		// spec (including inline env values) into this pod. Gate a cross-namespace reference on the
-		// pod's ServiceAccount being authorized to read it; otherwise skip this injection rather
-		// than leaking the resource. The pod SA is the right subject: for a pod created by a
-		// Deployment the admission requester is the ReplicaSet controller, not the tenant.
-		if instNamespace != ns.Name && !pm.podSACanGetInstrumentation(ctx, ns.Name, pod.Spec.ServiceAccountName, instNamespacedName) {
-			pm.Logger.Info("skipping cross-namespace instrumentation injection: pod service account not authorized to get the referenced Instrumentation",
-				"instrumentation", instNamespacedName.String(), "pod-namespace", ns.Name, "serviceaccount", pod.Spec.ServiceAccountName)
+		// The injection carries the Instrumentation's spec, so one in another namespace needs the
+		// pod's ServiceAccount to be allowed to get it.
+		if allowed, err := podmutation.PodCanGet(ctx, pm.reviewer, ns.Name, pod, instrumentations, instNamespacedName); !allowed {
+			sa := podmutation.ServiceAccountName(pod)
+			pm.Logger.Error(err, "skipping cross-namespace instrumentation injection: the pod's service account is not allowed to get the Instrumentation",
+				"instrumentation", instNamespacedName.String(), "pod-namespace", ns.Name, "serviceaccount", sa)
+			podmutation.RecordWarning(ctx, pm.Recorder, pod, "InstrumentationRequestRejected",
+				"%s references Instrumentation %s in another namespace, but the pod's service account %q is not allowed to get it",
+				instAnnotation, instNamespacedName.String(), sa)
 			return nil, nil
 		}
 	} else {
@@ -401,32 +404,6 @@ func (pm *instPodMutator) getInstrumentationInstance(ctx context.Context, ns cor
 	}
 
 	return otelInst, nil
-}
-
-// podSACanGetInstrumentation reports whether the pod's ServiceAccount is allowed to get the
-// referenced Instrumentation in its own namespace. It fails closed: a missing reviewer or a failed
-// SubjectAccessReview denies the cross-namespace reference rather than leaking the resource.
-func (pm *instPodMutator) podSACanGetInstrumentation(ctx context.Context, podNamespace, serviceAccount string, inst types.NamespacedName) bool {
-	if serviceAccount == "" {
-		serviceAccount = "default"
-	}
-	if pm.reviewer == nil {
-		return false
-	}
-	username, groups := rbac.ServiceAccountUserInfo(podNamespace, serviceAccount)
-	sar, err := pm.reviewer.CanAccessAsUser(ctx, username, groups, &authorizationv1.ResourceAttributes{
-		Namespace: inst.Namespace,
-		Verb:      "get",
-		Group:     "opentelemetry.io",
-		Resource:  "instrumentations",
-		Name:      inst.Name,
-	}, nil)
-	if err != nil {
-		pm.Logger.Error(err, "failed to check cross-namespace authorization for instrumentation injection",
-			"serviceaccount", serviceAccount, "pod-namespace", podNamespace, "instrumentation", inst.String())
-		return false
-	}
-	return sar != nil && sar.Status.Allowed && !sar.Status.Denied
 }
 
 func (pm *instPodMutator) selectInstrumentationInstanceFromNamespace(ctx context.Context, ns corev1.Namespace) (*v1alpha1.Instrumentation, error) {

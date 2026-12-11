@@ -1,0 +1,79 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/kyverno/chainsaw/main/.schemas/json/test-chainsaw-v1alpha1.json
+# A pod may use a sidecar collector from another namespace only when its ServiceAccount can get
+# that OpenTelemetryCollector. The check script finds both regular and native sidecars, so the
+# legacy and native variants share every step.
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: sidecar-cross-namespace-authz
+  labels:
+    sidecar: legacy
+spec:
+  bindings:
+  - name: collectorNamespace
+    value: (join('-', [$namespace, 'collector']))
+  steps:
+  - name: Install a sidecar collector in another namespace
+    try:
+    - apply:
+        file: 00-install-collector.yaml
+  - name: A ServiceAccount without access gets no sidecar
+    try:
+    - apply:
+        file: install-app.yaml
+        bindings:
+        - name: app
+          value: app-unauthorized
+    - script:
+        content: ../../test-e2e-apps/scripts/check_pod_injection.sh app=app-unauthorized otc-container absent
+    - script:
+        content: ../../test-e2e-apps/scripts/check_rejected_event.sh SidecarInjectionRejected
+  - name: A ServiceAccount with access gets the sidecar
+    try:
+    - apply:
+        file: 02-grant-access.yaml
+    - apply:
+        file: install-app.yaml
+        bindings:
+        - name: app
+          value: app-authorized
+    - script:
+        content: ../../test-e2e-apps/scripts/check_pod_injection.sh app=app-authorized otc-container present
+---
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: sidecar-cross-namespace-authz-native
+  labels:
+    sidecar: native
+spec:
+  bindings:
+  - name: collectorNamespace
+    value: (join('-', [$namespace, 'collector']))
+  steps:
+  - name: Install a sidecar collector in another namespace
+    try:
+    - apply:
+        file: 00-install-collector.yaml
+  - name: A ServiceAccount without access gets no sidecar
+    try:
+    - apply:
+        file: install-app.yaml
+        bindings:
+        - name: app
+          value: app-unauthorized
+    - script:
+        content: ../../test-e2e-apps/scripts/check_pod_injection.sh app=app-unauthorized otc-container absent
+    - script:
+        content: ../../test-e2e-apps/scripts/check_rejected_event.sh SidecarInjectionRejected
+  - name: A ServiceAccount with access gets the sidecar
+    try:
+    - apply:
+        file: 02-grant-access.yaml
+    - apply:
+        file: install-app.yaml
+        bindings:
+        - name: app
+          value: app-authorized
+    - script:
+        content: ../../test-e2e-apps/scripts/check_pod_injection.sh app=app-authorized otc-container present

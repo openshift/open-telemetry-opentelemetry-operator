@@ -76,7 +76,7 @@ func SetupWebhooks(ctx context.Context, mgr ctrl.Manager, cfg config.Config, rev
 	mgr.GetWebhookServer().Register("/mutate-v1-pod", &webhook.Admission{
 		Handler: podmutation.NewWebhookHandler(cfg, ctrl.Log.WithName("pod-webhook"), decoder, mgr.GetClient(),
 			[]podmutation.PodMutator{
-				sidecar.NewMutator(logger, cfg, mgr.GetClient(), reviewer),
+				sidecar.NewMutator(logger, cfg, mgr.GetClient(), reviewer, mgr.GetEventRecorder("opentelemetry-operator")),
 				instrumentation.NewMutator(logger, mgr.GetClient(), mgr.GetEventRecorder("opentelemetry-operator"), cfg, reviewer),
 			}),
 	})

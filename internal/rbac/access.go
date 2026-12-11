@@ -16,24 +16,13 @@ import (
 
 const (
 	serviceAccountFmtStr = "system:serviceaccount:%s:%s"
-
-	// allServiceAccountsGroup is the group every ServiceAccount token belongs to; combined with a
-	// namespace it gives the per-namespace group system:serviceaccounts:<namespace>.
-	allServiceAccountsGroup = "system:serviceaccounts"
-	// authenticatedGroup is the group every authenticated request belongs to.
-	authenticatedGroup = "system:authenticated"
 )
 
-// ServiceAccountUserInfo returns the identity the API server assigns to a ServiceAccount's token:
-// its username plus the well-known groups every ServiceAccount token carries. Authorizing a
-// SubjectAccessReview with these groups (not the username alone) makes it honor RoleBindings written
-// to system:serviceaccounts, system:serviceaccounts:<namespace> or system:authenticated, which is how
-// cluster admins commonly grant ServiceAccount access; a User-only review would miss them.
+// ServiceAccountUserInfo returns the username and groups of a ServiceAccount's token. A review that
+// includes the groups also honors bindings to system:serviceaccounts and system:authenticated.
 func ServiceAccountUserInfo(namespace, serviceAccount string) (username string, groups []string) {
 	return fmt.Sprintf(serviceAccountFmtStr, namespace, serviceAccount), []string{
-		allServiceAccountsGroup,
-		fmt.Sprintf("%s:%s", allServiceAccountsGroup, namespace),
-		authenticatedGroup,
+		"system:serviceaccounts", "system:serviceaccounts:" + namespace, "system:authenticated",
 	}
 }
 

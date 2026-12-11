@@ -1,0 +1,26 @@
+# The app runs as the test namespace's default ServiceAccount. The operator injects an
+# Instrumentation from another namespace only when that ServiceAccount may get it.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: read-java-instrumentation
+  namespace: my-other-ns
+rules:
+- apiGroups: ["opentelemetry.io"]
+  resources: ["instrumentations"]
+  resourceNames: ["java"]
+  verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: read-java-instrumentation
+  namespace: my-other-ns
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: read-java-instrumentation
+subjects:
+- kind: ServiceAccount
+  name: default
+  namespace: ($namespace)

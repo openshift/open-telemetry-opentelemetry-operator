@@ -66,7 +66,7 @@ The possible values for the annotation can be
 - `"my-other-namespace/my-instrumentation"` - name and namespace of `Instrumentation` CR instance in another namespace.
 - `"false"` - do not inject
 
-**Note:** Referencing an `Instrumentation` in **another namespace** requires authorization. The operator applies the instrumentation only when the workload pod's `ServiceAccount` is allowed to `get` the referenced `Instrumentation` in that namespace; otherwise the reference is ignored and the pod is admitted without that instrumentation. Same-namespace references are not affected. Grant the access with a `Role` and `RoleBinding` in the `Instrumentation`'s namespace, for example:
+**Note:** Referencing an `Instrumentation` in **another namespace** requires authorization. The operator applies the instrumentation only when the workload pod's `ServiceAccount` is allowed to `get` the referenced `Instrumentation` in that namespace; otherwise the reference is ignored, the pod is admitted without that instrumentation, and the operator records an `InstrumentationRequestRejected` Warning event in the workload's namespace. Same-namespace references are not affected. Grant the access with a `Role` and `RoleBinding` in the `Instrumentation`'s namespace, for example:
 
 ```yaml
 apiVersion: rbac.authorization.k8s.io/v1
