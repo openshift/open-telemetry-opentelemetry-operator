@@ -59,9 +59,3 @@ updates:
   # Manager container: add --fips-disabled-components arg
   - search: "- --zap-time-encoding=rfc3339nano"
     replace: "- --zap-time-encoding=rfc3339nano\n                - --fips-disabled-components=extension.oidc"
-  # Manager container: add RELATED_IMAGE env vars
-  - search: "- name: TLS_CONFIGURE_OPERANDS\n                  value: \"true\""
-    replace: "- name: TLS_CONFIGURE_OPERANDS\n                  value: \"true\"\n                - name: RELATED_IMAGE_COLLECTOR\n                  value: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector:0.163.0\n                - name: RELATED_IMAGE_TARGET_ALLOCATOR\n                  value: ghcr.io/open-telemetry/opentelemetry-operator/target-allocator:0.163.0"
-  # Webhook container: add RELATED_IMAGE env vars
-  - search: "- name: FEATURE_GATES\n                  value: operand.networkpolicy"
-    replace: "- name: FEATURE_GATES\n                  value: operand.networkpolicy\n                - name: RELATED_IMAGE_COLLECTOR\n                  value: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector:0.163.0\n                - name: RELATED_IMAGE_TARGET_ALLOCATOR\n                  value: ghcr.io/open-telemetry/opentelemetry-operator/target-allocator:0.163.0"
