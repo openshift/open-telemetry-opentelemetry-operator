@@ -140,6 +140,10 @@ func (*mockReviewer) CanAccess(context.Context, string, string, *v1.ResourceAttr
 	return nil, nil
 }
 
+func (*mockReviewer) CanAccessAsUser(context.Context, string, []string, *v1.ResourceAttributes, *v1.NonResourceAttributes) (*v1.SubjectAccessReview, error) {
+	return nil, nil
+}
+
 func TestBuild(t *testing.T) {
 	logger := logr.Discard()
 	trueVal := true

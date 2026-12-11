@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-logr/logr"
 	appsv1 "k8s.io/api/apps/v1"
+	authorizationv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/open-telemetry/opentelemetry-operator/apis/v1beta1"
 	"github.com/open-telemetry/opentelemetry-operator/internal/config"
+	"github.com/open-telemetry/opentelemetry-operator/internal/rbac"
 	"github.com/open-telemetry/opentelemetry-operator/internal/webhook/podmutation"
 )
 
@@ -24,21 +26,24 @@ var (
 	errMultipleInstancesPossible = errors.New("multiple OpenTelemetry Collector instances available, cannot determine which one to select")
 	errNoInstancesAvailable      = errors.New("no OpenTelemetry Collector instances available")
 	errInstanceNotSidecar        = errors.New("the OpenTelemetry Collector's mode is not set to sidecar")
+	errCrossNamespaceNotAllowed  = errors.New("the pod's service account is not allowed to use the referenced OpenTelemetry Collector from another namespace")
 )
 
 type sidecarPodMutator struct {
-	client client.Client
-	logger logr.Logger
-	config config.Config
+	client   client.Client
+	logger   logr.Logger
+	config   config.Config
+	reviewer rbac.SAReviewer
 }
 
 var _ podmutation.PodMutator = (*sidecarPodMutator)(nil)
 
-func NewMutator(logger logr.Logger, config config.Config, client client.Client) *sidecarPodMutator {
+func NewMutator(logger logr.Logger, config config.Config, client client.Client, reviewer rbac.SAReviewer) *sidecarPodMutator {
 	return &sidecarPodMutator{
-		config: config,
-		logger: logger,
-		client: client,
+		config:   config,
+		logger:   logger,
+		client:   client,
+		reviewer: reviewer,
 	}
 }
 
@@ -66,9 +71,9 @@ func (p *sidecarPodMutator) Mutate(ctx context.Context, ns corev1.Namespace, pod
 	}
 
 	// which instance should it talk to?
-	otelcol, err := p.getCollectorInstance(ctx, ns, annValue)
+	otelcol, err := p.getCollectorInstance(ctx, ns, pod, annValue)
 	if err != nil {
-		if errors.Is(err, errMultipleInstancesPossible) || errors.Is(err, errNoInstancesAvailable) || errors.Is(err, errInstanceNotSidecar) {
+		if errors.Is(err, errMultipleInstancesPossible) || errors.Is(err, errNoInstancesAvailable) || errors.Is(err, errInstanceNotSidecar) || errors.Is(err, errCrossNamespaceNotAllowed) {
 			// we still allow the pod to be created, but we log a message to the operator's logs
 			logger.Error(err, "failed to select an OpenTelemetry Collector instance for this pod's sidecar")
 			return pod, nil
@@ -89,7 +94,7 @@ func (p *sidecarPodMutator) Mutate(ctx context.Context, ns corev1.Namespace, pod
 	return add(p.config, p.logger, otelcol, pod, attributes)
 }
 
-func (p *sidecarPodMutator) getCollectorInstance(ctx context.Context, ns corev1.Namespace, ann string) (v1beta1.OpenTelemetryCollector, error) {
+func (p *sidecarPodMutator) getCollectorInstance(ctx context.Context, ns corev1.Namespace, pod corev1.Pod, ann string) (v1beta1.OpenTelemetryCollector, error) {
 	if strings.EqualFold(ann, "true") {
 		return p.selectCollectorInstance(ctx, ns)
 	}
@@ -99,6 +104,17 @@ func (p *sidecarPodMutator) getCollectorInstance(ctx context.Context, ns corev1.
 	instNamespace, instName, namespaced := strings.Cut(ann, "/")
 	if namespaced {
 		nsnOtelcol = types.NamespacedName{Name: instName, Namespace: instNamespace}
+		// The annotation can name a collector in any namespace, and the operator
+		// reconstructs that collector's full rendered config (secrets written inline included) into
+		// this pod. Creating a pod is all that takes, so a reference that crosses a namespace
+		// boundary must be gated by an authorization check. Check the pod's ServiceAccount, not the
+		// admission requester: for a pod created by a Deployment the requester is the ReplicaSet
+		// controller, so it would carry the wrong identity.
+		if instNamespace != ns.Name {
+			if err := p.authorizeCrossNamespaceRef(ctx, ns.Name, pod.Spec.ServiceAccountName, nsnOtelcol); err != nil {
+				return v1beta1.OpenTelemetryCollector{}, err
+			}
+		}
 	} else {
 		nsnOtelcol = types.NamespacedName{Name: ann, Namespace: ns.Name}
 	}
@@ -112,6 +128,35 @@ func (p *sidecarPodMutator) getCollectorInstance(ctx context.Context, ns corev1.
 	}
 
 	return otelcol, nil
+}
+
+// authorizeCrossNamespaceRef returns nil only when the pod's ServiceAccount is allowed to get the
+// referenced OpenTelemetryCollector in its own namespace. It fails closed: a missing reviewer or a
+// failed SubjectAccessReview denies the cross-namespace reference rather than leaking the config.
+func (p *sidecarPodMutator) authorizeCrossNamespaceRef(ctx context.Context, podNamespace, serviceAccount string, otelcol types.NamespacedName) error {
+	if serviceAccount == "" {
+		serviceAccount = "default"
+	}
+	if p.reviewer == nil {
+		return errCrossNamespaceNotAllowed
+	}
+	username, groups := rbac.ServiceAccountUserInfo(podNamespace, serviceAccount)
+	sar, err := p.reviewer.CanAccessAsUser(ctx, username, groups, &authorizationv1.ResourceAttributes{
+		Namespace: otelcol.Namespace,
+		Verb:      "get",
+		Group:     "opentelemetry.io",
+		Resource:  "opentelemetrycollectors",
+		Name:      otelcol.Name,
+	}, nil)
+	if err != nil {
+		p.logger.Error(err, "failed to check cross-namespace authorization for sidecar injection",
+			"serviceaccount", serviceAccount, "pod-namespace", podNamespace, "otelcol", otelcol.String())
+		return errCrossNamespaceNotAllowed
+	}
+	if sar == nil || !sar.Status.Allowed || sar.Status.Denied {
+		return errCrossNamespaceNotAllowed
+	}
+	return nil
 }
 
 func (p *sidecarPodMutator) selectCollectorInstance(ctx context.Context, ns corev1.Namespace) (v1beta1.OpenTelemetryCollector, error) {
