@@ -155,12 +155,49 @@ func TestSetAuthorizationStamp(t *testing.T) {
 		assert.NotContains(t, updated.Annotations, rbac.AuthorizedRulesAnnotation)
 	})
 
-	t.Run("feature disabled removes the stamp", func(t *testing.T) {
+	t.Run("feature disabled removes a stamp set on create", func(t *testing.T) {
 		cvw := newWebhook(rbacConfig(autoRBAC.NotAvailable), getReviewerDelta(true, true))
 		col := k8seventsCollector()
 		col.Annotations = map[string]string{rbac.AuthorizedRulesAnnotation: "forged"}
 		require.NoError(t, cvw.Default(createCtx(user), &col))
 		assert.NotContains(t, col.Annotations, rbac.AuthorizedRulesAnnotation)
+	})
+
+	t.Run("feature disabled keeps an unchanged stamp on an operator update", func(t *testing.T) {
+		// The operator removes its finalizer when automatic RBAC becomes unavailable; the stamp
+		// must survive so that the collector keeps its grant once the feature is enabled again.
+		old := k8seventsCollector()
+		old.Annotations = map[string]string{rbac.AuthorizedRulesAnnotation: expectedStamp(t, &old)}
+		old.Finalizers = []string{"opentelemetrycollector.opentelemetry.io/finalizer"}
+		updated := *old.DeepCopy()
+		updated.Finalizers = nil
+		cvw := newWebhook(rbacConfig(autoRBAC.NotAvailable), getReviewerDelta(false, false))
+		require.NoError(t, cvw.Default(updateCtx(t, authenticationv1.UserInfo{Username: operatorUsername}, old), &updated))
+		assert.Equal(t, old.Annotations[rbac.AuthorizedRulesAnnotation], updated.Annotations[rbac.AuthorizedRulesAnnotation])
+	})
+
+	t.Run("feature disabled keeps an unchanged stamp when a user changes the rules", func(t *testing.T) {
+		// Reconciliation rejects the stamp once the feature is enabled again, because it covers
+		// the previous rules.
+		old := k8seventsCollector()
+		old.Annotations = map[string]string{rbac.AuthorizedRulesAnnotation: expectedStamp(t, &old)}
+		updated := *old.DeepCopy()
+		updated.Spec.Config.Receivers.Object["k8s_cluster"] = map[string]any{}
+		updated.Spec.Config.Service.Pipelines["logs"].Receivers = append(updated.Spec.Config.Service.Pipelines["logs"].Receivers, "k8s_cluster")
+		cvw := newWebhook(rbacConfig(autoRBAC.NotAvailable), getReviewerDelta(false, false))
+		require.NoError(t, cvw.Default(updateCtx(t, user, old), &updated))
+		assert.Equal(t, old.Annotations[rbac.AuthorizedRulesAnnotation], updated.Annotations[rbac.AuthorizedRulesAnnotation])
+		assert.NotEqual(t, expectedStamp(t, &updated), updated.Annotations[rbac.AuthorizedRulesAnnotation])
+	})
+
+	t.Run("feature disabled removes a changed stamp", func(t *testing.T) {
+		old := k8seventsCollector()
+		old.Annotations = map[string]string{rbac.AuthorizedRulesAnnotation: expectedStamp(t, &old)}
+		updated := *old.DeepCopy()
+		updated.Annotations = map[string]string{rbac.AuthorizedRulesAnnotation: "update"}
+		cvw := newWebhook(rbacConfig(autoRBAC.NotAvailable), getReviewerDelta(true, true))
+		require.NoError(t, cvw.Default(updateCtx(t, user, old), &updated))
+		assert.NotContains(t, updated.Annotations, rbac.AuthorizedRulesAnnotation)
 	})
 
 	t.Run("feature disabled does not parse the RBAC rules", func(t *testing.T) {
