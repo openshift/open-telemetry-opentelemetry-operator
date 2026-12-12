@@ -20,12 +20,12 @@ metadata:
   labels:
     run: otel-logtest-plaintext
 status:
-  containerStatuses:
-  - name: app-log-plaintext
-    ready: true
+  (containerStatuses[?name=='app-log-plaintext']):
+  - ready: true
     started: true
-  initContainerStatuses:
-  - name: otc-container
-    ready: true
+  # The operator injects otc-container as a native sidecar (init container) on
+  # Kubernetes >= 1.29 and as a regular container on older versions (OCP 4.12-4.15).
+  (containerStatuses[?name=='otc-container'] || initContainerStatuses[?name=='otc-container']):
+  - ready: true
     started: true
   phase: Running
