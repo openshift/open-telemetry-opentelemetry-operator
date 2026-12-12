@@ -1,0 +1,45 @@
+apiVersion: opentelemetry.io/v1beta1
+kind: OpenTelemetryCollector
+metadata:
+  name: ossm-collector
+spec:
+  mode: deployment
+  podAnnotations:
+    sidecar.istio.io/inject: "true"
+    traffic.sidecar.istio.io/excludeInboundPorts: "15090,15021"
+  config:
+    receivers:
+      otlp:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:4317
+          http:
+            endpoint: 0.0.0.0:4318
+    exporters:
+      debug:
+        verbosity: basic
+    service:
+      pipelines:
+        traces:
+          receivers: [otlp]
+          exporters: [debug]
+---
+# Disable client-side mTLS for OTLP ports so the Envoy OTel tracer
+# (which uses envoy_grpc inside the sidecar process) can reach the
+# collector's gRPC server without TLS termination issues.
+apiVersion: networking.istio.io/v1beta1
+kind: DestinationRule
+metadata:
+  name: ossm-collector-disable-tls
+spec:
+  host: (join('.', ['ossm-collector-collector', $namespace, 'svc', 'cluster', 'local']))
+  trafficPolicy:
+    portLevelSettings:
+      - port:
+          number: 4317
+        tls:
+          mode: DISABLE
+      - port:
+          number: 4318
+        tls:
+          mode: DISABLE

@@ -1,0 +1,46 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: httpbin
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: httpbin
+  template:
+    metadata:
+      labels:
+        app: httpbin
+      annotations:
+        sidecar.istio.io/inject: "true"
+    spec:
+      containers:
+        - name: httpbin
+          image: registry.access.redhat.com/ubi9/httpd-24:latest
+          ports:
+            - containerPort: 8080
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: httpbin
+spec:
+  selector:
+    app: httpbin
+  ports:
+    - port: 8080
+      targetPort: 8080
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: mesh-curl
+  labels:
+    app: mesh-curl
+  annotations:
+    sidecar.istio.io/inject: "true"
+spec:
+  containers:
+    - name: curl
+      image: quay.io/curl/curl:8.5.0
+      command: ["sleep", "3600"]
