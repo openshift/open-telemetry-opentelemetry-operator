@@ -11,6 +11,7 @@ import (
 	"github.com/go-logr/logr"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	authenticationv1 "k8s.io/api/authentication/v1"
 	v1 "k8s.io/api/authorization/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 
@@ -151,6 +152,10 @@ func (*mockReviewer) CheckPolicyRulesInNamespace(context.Context, string, string
 }
 
 func (*mockReviewer) CanAccess(context.Context, string, string, *v1.ResourceAttributes, *v1.NonResourceAttributes) (*v1.SubjectAccessReview, error) {
+	return nil, nil
+}
+
+func (*mockReviewer) CanAccessAsUser(context.Context, authenticationv1.UserInfo, *v1.ResourceAttributes, *v1.NonResourceAttributes) (*v1.SubjectAccessReview, error) {
 	return nil, nil
 }
 

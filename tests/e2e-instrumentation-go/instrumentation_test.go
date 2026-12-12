@@ -289,7 +289,8 @@ func TestInstrumentation(t *testing.T) {
 }
 
 // TestJavaCrossNamespaceInstrumentation verifies an app can reference an
-// Instrumentation CR living in another namespace ("<namespace>/<name>" annotation).
+// Instrumentation CR living in another namespace ("<namespace>/<name>" annotation)
+// once its ServiceAccount is allowed to get that Instrumentation.
 func TestJavaCrossNamespaceInstrumentation(t *testing.T) {
 	t.Parallel()
 	tc := caseByName(t, "java")
@@ -303,6 +304,7 @@ func TestJavaCrossNamespaceInstrumentation(t *testing.T) {
 		e2e.CreateNamespace(ctx, t, cfg, instNS)
 		t.Cleanup(func() { e2e.DeleteNamespace(context.WithoutCancel(ctx), t, cfg, instNS) })
 		e2e.Apply(ctx, t, cfg, instNS, render("instrumentation-java.yaml", instrumentationImages))
+		e2e.Apply(ctx, t, cfg, instNS, render("instrumentation-java-reader-rbac.yaml", nil))
 		return map[string]string{"Inject": instNS + "/java"}
 	}
 	testenv.Test(t, instrumentationFeature(tc, appData))

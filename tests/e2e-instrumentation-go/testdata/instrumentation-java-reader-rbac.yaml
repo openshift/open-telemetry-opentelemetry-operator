@@ -1,0 +1,25 @@
+# The operator injects an Instrumentation from another namespace only when the pod's
+# ServiceAccount may get it. The app's namespace is created after this one, so grant get
+# on this Instrumentation to every ServiceAccount (the system:serviceaccounts group).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: read-java-instrumentation
+rules:
+- apiGroups: ["opentelemetry.io"]
+  resources: ["instrumentations"]
+  resourceNames: ["java"]
+  verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: read-java-instrumentation
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: read-java-instrumentation
+subjects:
+- apiGroup: rbac.authorization.k8s.io
+  kind: Group
+  name: system:serviceaccounts

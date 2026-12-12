@@ -13,19 +13,22 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/events"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	"github.com/open-telemetry/opentelemetry-operator/apis/v1alpha1"
 	"github.com/open-telemetry/opentelemetry-operator/internal/config"
+	"github.com/open-telemetry/opentelemetry-operator/internal/rbac"
 	"github.com/open-telemetry/opentelemetry-operator/internal/webhook/podmutation"
 )
 
 var (
 	errMultipleInstancesPossible = errors.New("multiple OpenTelemetry Instrumentation instances available, cannot determine which one to select")
 	errNoInstancesAvailable      = errors.New("no OpenTelemetry Instrumentation instances available")
+
+	instrumentations = schema.GroupResource{Group: v1alpha1.GroupVersion.Group, Resource: "instrumentations"}
 )
 
 type instPodMutator struct {
@@ -34,6 +37,7 @@ type instPodMutator struct {
 	Logger      logr.Logger
 	Recorder    events.EventRecorder
 	config      config.Config
+	reviewer    rbac.SAReviewer
 }
 
 type instrumentationWithContainers struct {
@@ -207,7 +211,7 @@ func (langInsts *languageInstrumentations) setLanguageSpecificContainers(ns, pod
 
 var _ podmutation.PodMutator = (*instPodMutator)(nil)
 
-func NewMutator(logger logr.Logger, client client.Client, recorder events.EventRecorder, cfg config.Config) podmutation.PodMutator {
+func NewMutator(logger logr.Logger, client client.Client, recorder events.EventRecorder, cfg config.Config, reviewer rbac.SAReviewer) podmutation.PodMutator {
 	return &instPodMutator{
 		Logger: logger,
 		Client: client,
@@ -217,6 +221,7 @@ func NewMutator(logger logr.Logger, client client.Client, recorder events.EventR
 		},
 		Recorder: recorder,
 		config:   cfg,
+		reviewer: reviewer,
 	}
 }
 
@@ -422,6 +427,17 @@ func (pm *instPodMutator) getInstrumentationInstance(ctx context.Context, ns cor
 	var instNamespacedName types.NamespacedName
 	if instNamespace, instName, namespaced := strings.Cut(instValue, "/"); namespaced {
 		instNamespacedName = types.NamespacedName{Name: instName, Namespace: instNamespace}
+		// The injection carries the Instrumentation's spec, so one in another namespace needs the
+		// pod's ServiceAccount to be allowed to get it.
+		if allowed, err := podmutation.PodCanGet(ctx, pm.reviewer, ns.Name, pod, instrumentations, instNamespacedName); !allowed {
+			sa := podmutation.ServiceAccountName(pod)
+			pm.Logger.Error(err, "skipping cross-namespace instrumentation injection: the pod's service account is not allowed to get the Instrumentation",
+				"instrumentation", instNamespacedName.String(), "pod-namespace", ns.Name, "serviceaccount", sa)
+			podmutation.RecordWarning(ctx, pm.Recorder, pod, "InstrumentationRequestRejected",
+				"%s references Instrumentation %s in another namespace, but the pod's service account %q is not allowed to get it",
+				instAnnotation, instNamespacedName.String(), sa)
+			return nil, nil
+		}
 	} else {
 		instNamespacedName = types.NamespacedName{Name: instValue, Namespace: ns.Name}
 	}
@@ -439,10 +455,7 @@ func (pm *instPodMutator) getInstrumentationInstance(ctx context.Context, ns cor
 // Instrumentation resource to select, because the pod is admitted without it and the operator log is the only other
 // trace. Nothing is recorded for dry-run requests.
 func (pm *instPodMutator) recordNoInstrumentationAvailable(ctx context.Context, pod corev1.Pod, instAnnotation string) {
-	if req, err := admission.RequestFromContext(ctx); err == nil && req.DryRun != nil && *req.DryRun {
-		return
-	}
-	pm.Recorder.Eventf(pod.DeepCopy(), nil, corev1.EventTypeWarning, "InstrumentationRequestRejected", "InstrumentationRequestRejected",
+	podmutation.RecordWarning(ctx, pm.Recorder, pod, "InstrumentationRequestRejected",
 		"%s is set but there is no OpenTelemetry Instrumentation in the namespace to select", instAnnotation)
 }
 

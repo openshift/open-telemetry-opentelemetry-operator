@@ -19,10 +19,20 @@ const (
 	serviceAccountFmtStr = "system:serviceaccount:%s:%s"
 )
 
+// ServiceAccountUserInfo returns the username and groups of a ServiceAccount's token. A review that
+// includes the groups also honors bindings to system:serviceaccounts and system:authenticated.
+func ServiceAccountUserInfo(namespace, serviceAccount string) authenticationv1.UserInfo {
+	return authenticationv1.UserInfo{
+		Username: fmt.Sprintf(serviceAccountFmtStr, namespace, serviceAccount),
+		Groups:   []string{"system:serviceaccounts", "system:serviceaccounts:" + namespace, "system:authenticated"},
+	}
+}
+
 type SAReviewer interface {
 	CheckPolicyRules(ctx context.Context, serviceAccount, serviceAccountNamespace string, rules ...*rbacv1.PolicyRule) ([]*v1.SubjectAccessReview, error)
 	CheckPolicyRulesInNamespace(ctx context.Context, serviceAccount, serviceAccountNamespace, targetNamespace string, rules ...*rbacv1.PolicyRule) ([]*v1.SubjectAccessReview, error)
 	CanAccess(ctx context.Context, serviceAccount, serviceAccountNamespace string, res *v1.ResourceAttributes, nonResourceAttributes *v1.NonResourceAttributes) (*v1.SubjectAccessReview, error)
+	CanAccessAsUser(ctx context.Context, user authenticationv1.UserInfo, res *v1.ResourceAttributes, nonResourceAttributes *v1.NonResourceAttributes) (*v1.SubjectAccessReview, error)
 }
 
 var _ SAReviewer = &Reviewer{}
