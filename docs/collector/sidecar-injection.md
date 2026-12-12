@@ -58,6 +58,34 @@ The possible values for the annotation can be:
 - "my-other-namespace/my-instrumentation" - name and namespace of `OpenTelemetryCollector` CR instance in another namespace.
 - "false" - do not inject
 
+**Note:** Referencing an `OpenTelemetryCollector` in **another namespace** requires authorization. The operator injects the sidecar only when the workload pod's `ServiceAccount` is allowed to `get` the referenced `OpenTelemetryCollector` in that namespace; otherwise the reference is ignored, the pod is admitted without a sidecar, and the operator records a `SidecarInjectionRejected` Warning event in the workload's namespace. Same-namespace references are not affected. Grant the access with a `Role` and `RoleBinding` in the collector's namespace, for example:
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: read-shared-collector
+  namespace: my-other-namespace
+rules:
+- apiGroups: ["opentelemetry.io"]
+  resources: ["opentelemetrycollectors"]
+  verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: read-shared-collector
+  namespace: my-other-namespace
+subjects:
+- kind: ServiceAccount
+  name: my-app                # the workload's ServiceAccount
+  namespace: my-app-namespace # the namespace the workload runs in
+roleRef:
+  kind: Role
+  name: read-shared-collector
+  apiGroup: rbac.authorization.k8s.io
+```
+
 When using a pod-based workload, such as `Deployment` or `StatefulSet`, make sure to add the annotation to the `PodTemplate` part. Like:
 
 ```yaml

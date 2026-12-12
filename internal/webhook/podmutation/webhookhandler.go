@@ -78,6 +78,8 @@ func (p *podMutationWebhook) Handle(ctx context.Context, req admission.Request) 
 		return res
 	}
 
+	// Mutators read the request from the context, e.g. to record no events for a dry run.
+	ctx = admission.NewContextWithRequest(ctx, req)
 	for _, m := range p.podMutators {
 		pod, err = m.Mutate(ctx, ns, pod)
 		if err != nil {
