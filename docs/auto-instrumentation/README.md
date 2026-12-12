@@ -66,6 +66,34 @@ The possible values for the annotation can be
 - `"my-other-namespace/my-instrumentation"` - name and namespace of `Instrumentation` CR instance in another namespace.
 - `"false"` - do not inject
 
+**Note:** Referencing an `Instrumentation` in **another namespace** requires authorization. The operator applies the instrumentation only when the workload pod's `ServiceAccount` is allowed to `get` the referenced `Instrumentation` in that namespace; otherwise the reference is ignored, the pod is admitted without that instrumentation, and the operator records an `InstrumentationRequestRejected` Warning event in the workload's namespace. Same-namespace references are not affected. Grant the access with a `Role` and `RoleBinding` in the `Instrumentation`'s namespace, for example:
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: read-shared-instrumentation
+  namespace: my-other-namespace
+rules:
+- apiGroups: ["opentelemetry.io"]
+  resources: ["instrumentations"]
+  verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: read-shared-instrumentation
+  namespace: my-other-namespace
+subjects:
+- kind: ServiceAccount
+  name: my-app                # the workload's ServiceAccount
+  namespace: my-app-namespace # the namespace the workload runs in
+roleRef:
+  kind: Role
+  name: read-shared-instrumentation
+  apiGroup: rbac.authorization.k8s.io
+```
+
 ## Per-language guides
 
 - [Java](languages/java.md)
