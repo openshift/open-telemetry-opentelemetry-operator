@@ -1,0 +1,31 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: httpbin
+status:
+  readyReplicas: 1
+---
+# httpbin pod must have the sidecar injected (2 containers).
+apiVersion: v1
+kind: Pod
+metadata:
+  labels:
+    app: httpbin
+spec:
+  containers:
+    - name: httpbin
+    - name: istio-proxy
+status:
+  phase: Running
+---
+# mesh-curl pod must have the sidecar injected (2 containers).
+apiVersion: v1
+kind: Pod
+metadata:
+  name: mesh-curl
+spec:
+  containers:
+    - name: curl
+    - name: istio-proxy
+status:
+  phase: Running

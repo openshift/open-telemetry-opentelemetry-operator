@@ -1,0 +1,151 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/kyverno/chainsaw/main/.schemas/json/test-chainsaw-v1alpha1.json
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: ossm-grpc-tracing
+# Reproducer for grpc-go#9618 / TRACING-6963: Envoy's OTel tracer sends
+# END_STREAM in a separate HTTP/2 frame. Since grpc-go v1.84.0 the server
+# blocks unary handlers until the client half-closes, and returns
+# "cardinality violation: received multiple request messages" for clients
+# (like Envoy's envoy_grpc) that don't coalesce END_STREAM with the DATA frame.
+#
+# Prerequisites:
+#   - OSSM operator installed, SMCP "basic" ready in istio-system
+#
+# The test adds the namespace to the mesh, deploys a sidecared collector,
+# configures the Envoy OTel tracer to export to it, sends HTTP traffic
+# through the mesh (which makes Envoy generate traces), and asserts the
+# collector received spans.
+spec:
+  concurrent: false
+  steps:
+    - name: Join the mesh
+      description: Add the test namespace to the OSSM mesh via ServiceMeshMember
+      try:
+        - apply:
+            file: 00-join-mesh.yaml
+        - assert:
+            file: 00-assert.yaml
+
+    - name: Deploy collector
+      description: Deploy an OTel collector with Istio sidecar injection
+      try:
+        - apply:
+            template: true
+            file: 01-collector.yaml
+        - assert:
+            file: 01-assert.yaml
+
+    - name: Configure mesh tracing
+      description: Add the OTel extension provider to the SMCP and create a Telemetry resource
+      try:
+        - script:
+            timeout: 60s
+            content: |
+              # Add the OTel extension provider pointing to the collector in this namespace.
+              kubectl patch smcp basic -n istio-system --type=merge -p "
+              spec:
+                techPreview:
+                  meshConfig:
+                    extensionProviders:
+                      - name: otel-collector
+                        opentelemetry:
+                          port: 4317
+                          service: ossm-collector-collector.$NAMESPACE.svc.cluster.local
+              "
+        - apply:
+            file: 02-mesh-tracing.yaml
+        - script:
+            timeout: 120s
+            content: |
+              # Wait for SMCP to reconcile after the patch.
+              for i in $(seq 1 24); do
+                READY=$(kubectl get smcp basic -n istio-system -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}')
+                if [ "$READY" = "True" ]; then
+                  echo "SMCP ready"
+                  exit 0
+                fi
+                echo "Waiting for SMCP to reconcile ($i)..."
+                sleep 5
+              done
+              echo "ERROR: SMCP not ready after 120s" >&2
+              exit 1
+
+    - name: Deploy workload
+      description: Deploy httpbin and a curl pod with sidecar injection
+      try:
+        - apply:
+            file: 03-workload.yaml
+        - assert:
+            file: 03-assert.yaml
+
+    - name: Send mesh traffic
+      description: Send HTTP requests through the mesh to trigger Envoy OTel trace generation
+      try:
+        - script:
+            timeout: 120s
+            content: |
+              sleep 3
+              for i in $(seq 1 10); do
+                kubectl exec -n "$NAMESPACE" mesh-curl -c curl -- \
+                  curl -s -o /dev/null -w "%{http_code}" \
+                  http://httpbin.$NAMESPACE.svc.cluster.local:8080/status/200
+                echo ""
+              done
+
+    - name: Verify traces received
+      description: Assert the collector received spans from Envoy's OTel tracer
+      try:
+        - script:
+            timeout: 120s
+            content: |
+              POD=$(kubectl get pods -n "$NAMESPACE" \
+                -l app.kubernetes.io/component=opentelemetry-collector \
+                -o jsonpath='{.items[0].metadata.name}')
+
+              for attempt in $(seq 1 12); do
+                metrics=$(kubectl get --raw \
+                  "/api/v1/namespaces/$NAMESPACE/pods/${POD}:8888/proxy/metrics" 2>/dev/null) || {
+                  echo "Attempt $attempt: metrics endpoint not ready, retrying..." >&2
+                  sleep 10
+                  continue
+                }
+
+                accepted=$(echo "$metrics" | \
+                  grep '^otelcol_receiver_accepted_spans{' | \
+                  awk '{s+=$NF} END {print s+0}')
+
+                if [ "$accepted" -gt 0 ]; then
+                  echo "Collector received $accepted spans on attempt $attempt" >&2
+                  exit 0
+                fi
+                echo "Attempt $attempt: 0 accepted spans, retrying in 10s..." >&2
+                sleep 10
+              done
+              echo "ERROR: Collector received 0 spans after 12 attempts." >&2
+              echo "This indicates grpc-go#9618: Envoy OTel tracer fails with" >&2
+              echo "'cardinality violation' on grpc-go >= v1.84.0." >&2
+              exit 1
+      catch:
+        - podLogs:
+            selector: app.kubernetes.io/component=opentelemetry-collector
+        - script:
+            timeout: 30s
+            content: |
+              # Dump Envoy cluster stats for the collector's 4317 port on the
+              # httpbin sidecar to show rq_success vs rq_error.
+              HTTPBIN=$(kubectl get pods -n "$NAMESPACE" -l app=httpbin \
+                -o jsonpath='{.items[0].metadata.name}')
+              echo "=== httpbin sidecar: outbound|4317 cluster stats ==="
+              kubectl exec -n "$NAMESPACE" "$HTTPBIN" -c istio-proxy -- \
+                curl -s localhost:15000/clusters 2>/dev/null | grep '4317.*rq_'
+
+    - name: Cleanup mesh tracing config
+      description: Remove the Telemetry and extension provider so the test is hermetic
+      try:
+        - script:
+            timeout: 30s
+            content: |
+              kubectl delete telemetry otel-tracing -n istio-system --ignore-not-found
+              kubectl patch smcp basic -n istio-system --type=json \
+                -p='[{"op":"remove","path":"/spec/techPreview/meshConfig/extensionProviders"}]' 2>/dev/null || true

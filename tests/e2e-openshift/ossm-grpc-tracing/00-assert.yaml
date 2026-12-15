@@ -1,0 +1,10 @@
+apiVersion: maistra.io/v1
+kind: ServiceMeshMember
+metadata:
+  name: default
+status:
+  conditions:
+    - type: Reconciled
+      status: "True"
+    - type: Ready
+      status: "True"
