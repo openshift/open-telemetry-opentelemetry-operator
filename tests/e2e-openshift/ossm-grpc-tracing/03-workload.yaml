@@ -1,32 +1,32 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: httpbin
+  name: httpd
 spec:
   replicas: 1
   selector:
     matchLabels:
-      app: httpbin
+      app: httpd
   template:
     metadata:
       labels:
-        app: httpbin
+        app: httpd
       annotations:
         sidecar.istio.io/inject: "true"
     spec:
       containers:
-        - name: httpbin
-          image: registry.access.redhat.com/ubi9/httpd-24:latest
+        - name: httpd
+          image: registry.access.redhat.com/ubi9/httpd-24:1-1797222541@sha256:8ea056cc55cdb8afbb690a58553d1e8aa4bffcf8a3a62ca3ab7e20a7e41d275f
           ports:
             - containerPort: 8080
 ---
 apiVersion: v1
 kind: Service
 metadata:
-  name: httpbin
+  name: httpd
 spec:
   selector:
-    app: httpbin
+    app: httpd
   ports:
     - port: 8080
       targetPort: 8080

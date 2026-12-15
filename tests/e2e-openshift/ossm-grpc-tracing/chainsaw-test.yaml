@@ -3,11 +3,12 @@ apiVersion: chainsaw.kyverno.io/v1alpha1
 kind: Test
 metadata:
   name: ossm-grpc-tracing
-# Reproducer for grpc-go#9618 / TRACING-6963: Envoy's OTel tracer sends
-# END_STREAM in a separate HTTP/2 frame. Since grpc-go v1.84.0 the server
-# blocks unary handlers until the client half-closes, and returns
-# "cardinality violation: received multiple request messages" for clients
-# (like Envoy's envoy_grpc) that don't coalesce END_STREAM with the DATA frame.
+# Reproducer for grpc-go#9618 / TRACING-6963: the OpenTelemetry tracer of
+# Envoy 1.28 (OSSM 2.6) keeps the HTTP/2 stream of the unary Export call open
+# and never sends END_STREAM. Since grpc-go v1.84.0 the server waits for the
+# client to half-close before it runs a unary handler, and answers the next
+# message on the stream with "cardinality violation: received multiple
+# request messages for non-client-streaming RPC".
 #
 # Prerequisites:
 #   - OSSM operator installed, SMCP "basic" ready in istio-system
@@ -31,7 +32,6 @@ spec:
       description: Deploy an OTel collector with Istio sidecar injection
       try:
         - apply:
-            template: true
             file: 01-collector.yaml
         - assert:
             file: 01-assert.yaml
@@ -70,9 +70,17 @@ spec:
               done
               echo "ERROR: SMCP not ready after 120s" >&2
               exit 1
+      cleanup:
+        # Runs at the end of the test, also after a failed step. chainsaw deletes
+        # the Telemetry it applied.
+        - script:
+            timeout: 60s
+            content: |
+              kubectl patch smcp basic -n istio-system --type=json \
+                -p='[{"op":"remove","path":"/spec/techPreview/meshConfig/extensionProviders"}]'
 
     - name: Deploy workload
-      description: Deploy httpbin and a curl pod with sidecar injection
+      description: Deploy httpd and a curl pod with sidecar injection
       try:
         - apply:
             file: 03-workload.yaml
@@ -85,19 +93,24 @@ spec:
         - script:
             timeout: 120s
             content: |
-              sleep 3
+              # Every request must get an HTTP response through the mesh. httpd serves
+              # no content, so it answers 403; the sidecars create spans for any status.
               for i in $(seq 1 10); do
-                kubectl exec -n "$NAMESPACE" mesh-curl -c curl -- \
+                code=$(kubectl exec -n "$NAMESPACE" mesh-curl -c curl -- \
                   curl -s -o /dev/null -w "%{http_code}" \
-                  http://httpbin.$NAMESPACE.svc.cluster.local:8080/status/200
-                echo ""
+                  http://httpd.$NAMESPACE.svc.cluster.local:8080/) || true
+                echo "Request $i: HTTP $code"
+                if [ -z "$code" ] || [ "$code" = "000" ]; then
+                  echo "ERROR: request $i got no HTTP response through the mesh" >&2
+                  exit 1
+                fi
               done
 
     - name: Verify traces received
       description: Assert the collector received spans from Envoy's OTel tracer
       try:
         - script:
-            timeout: 120s
+            timeout: 180s
             content: |
               POD=$(kubectl get pods -n "$NAMESPACE" \
                 -l app.kubernetes.io/component=opentelemetry-collector \
@@ -133,19 +146,9 @@ spec:
             timeout: 30s
             content: |
               # Dump Envoy cluster stats for the collector's 4317 port on the
-              # httpbin sidecar to show rq_success vs rq_error.
-              HTTPBIN=$(kubectl get pods -n "$NAMESPACE" -l app=httpbin \
+              # httpd sidecar to show rq_success vs rq_error.
+              HTTPD=$(kubectl get pods -n "$NAMESPACE" -l app=httpd \
                 -o jsonpath='{.items[0].metadata.name}')
-              echo "=== httpbin sidecar: outbound|4317 cluster stats ==="
-              kubectl exec -n "$NAMESPACE" "$HTTPBIN" -c istio-proxy -- \
+              echo "=== httpd sidecar: outbound|4317 cluster stats ==="
+              kubectl exec -n "$NAMESPACE" "$HTTPD" -c istio-proxy -- \
                 curl -s localhost:15000/clusters 2>/dev/null | grep '4317.*rq_'
-
-    - name: Cleanup mesh tracing config
-      description: Remove the Telemetry and extension provider so the test is hermetic
-      try:
-        - script:
-            timeout: 30s
-            content: |
-              kubectl delete telemetry otel-tracing -n istio-system --ignore-not-found
-              kubectl patch smcp basic -n istio-system --type=json \
-                -p='[{"op":"remove","path":"/spec/techPreview/meshConfig/extensionProviders"}]' 2>/dev/null || true
