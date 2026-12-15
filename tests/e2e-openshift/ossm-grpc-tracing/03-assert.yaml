@@ -1,24 +1,25 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: httpbin
+  name: httpd
 status:
   readyReplicas: 1
 ---
-# httpbin pod must have the sidecar injected (2 containers).
+# httpd pod must have the sidecar injected (2 containers).
 apiVersion: v1
 kind: Pod
 metadata:
   labels:
-    app: httpbin
+    app: httpd
 spec:
   containers:
-    - name: httpbin
+    - name: httpd
     - name: istio-proxy
 status:
   phase: Running
 ---
-# mesh-curl pod must have the sidecar injected (2 containers).
+# mesh-curl pod must have the sidecar injected (2 containers) and be ready,
+# so that its sidecar has the mesh configuration before traffic is sent.
 apiVersion: v1
 kind: Pod
 metadata:
@@ -29,3 +30,5 @@ spec:
     - name: istio-proxy
 status:
   phase: Running
+  (conditions[?type == 'Ready']):
+    - status: "True"
