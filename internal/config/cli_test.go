@@ -47,3 +47,20 @@ func TestWatchNamespaceFlag(t *testing.T) {
 	require.NoError(t, ApplyCLI(&c))
 	require.Equal(t, "foo,bar", c.WatchNamespace)
 }
+
+func TestCrossNamespaceAccess(t *testing.T) {
+	c := New()
+	require.Empty(t, c.CrossNamespaceAccess)
+
+	t.Setenv("CROSS_NAMESPACE_ACCESS", CrossNamespaceAccessDisabled)
+	ApplyEnvVars(&c)
+	require.Equal(t, CrossNamespaceAccessDisabled, c.CrossNamespaceAccess)
+
+	oldArgs := args
+	args = []string{"--cross-namespace-access=" + CrossNamespaceAccessOpen}
+	t.Cleanup(func() {
+		args = oldArgs
+	})
+	require.NoError(t, ApplyCLI(&c))
+	require.Equal(t, CrossNamespaceAccessOpen, c.CrossNamespaceAccess)
+}

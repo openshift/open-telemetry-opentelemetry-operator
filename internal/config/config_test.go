@@ -68,6 +68,7 @@ func TestToStringMap(t *testing.T) {
 		"webhook-port":                            "0",
 		"enable-webhooks":                         "false",
 		"gateway-apis-availability":               "0",
+		"cross-namespace-access":                  "",
 	}, cfg.ToStringMap())
 }
 
@@ -117,5 +118,18 @@ func TestApply(t *testing.T) {
 				require.EqualError(t, err, test.err)
 			}
 		})
+	}
+}
+
+func TestCrossNamespaceAllowed(t *testing.T) {
+	for value, allowed := range map[string]bool{
+		"":                           true,
+		CrossNamespaceAccessOpen:     true,
+		CrossNamespaceAccessDisabled: false,
+		"Authorized":                 false,
+		"open":                       false,
+	} {
+		c := Config{CrossNamespaceAccess: value}
+		require.Equal(t, allowed, c.CrossNamespaceAllowed(), "value %q", value)
 	}
 }

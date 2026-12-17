@@ -150,5 +150,8 @@ func ApplyEnvVars(cfg *Config) {
 			cfg.OpenShiftWebhookReplicas = int32(i)
 		}
 	}
+	if v, ok := os.LookupEnv("CROSS_NAMESPACE_ACCESS"); ok {
+		cfg.CrossNamespaceAccess = v
+	}
 	cfg.ProxyEnvVars = proxy.ReadProxyVarsFromEnv()
 }

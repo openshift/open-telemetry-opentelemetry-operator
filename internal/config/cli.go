@@ -64,6 +64,7 @@ func CreateCLIParser(cfg Config) *pflag.FlagSet {
 	f.Bool("enable-webhooks", cfg.EnableWebhooks, "Enable webhooks for the controllers")
 	f.String("watch-namespace", cfg.WatchNamespace, "Comma-separated list of namespaces the operator should watch for CustomResources. Empty means watch all namespaces.")
 	f.Int32("openshift-webhook-replicas", cfg.OpenShiftWebhookReplicas, "Number of replicas for the standalone pod webhook deployment on OpenShift. Set 0 to disable.")
+	f.String("cross-namespace-access", cfg.CrossNamespaceAccess, "Whether pods can reference a Collector or Instrumentation in another namespace. Valid values: Open (the default, also when empty) and Disabled (skips cross-namespace references). Any other value also skips them.")
 
 	return f
 }
@@ -175,6 +176,8 @@ func ApplyCLI(cfg *Config) error {
 				}
 			case "openshift-webhook-replicas":
 				cfg.OpenShiftWebhookReplicas, _ = f.GetInt32("openshift-webhook-replicas")
+			case "cross-namespace-access":
+				cfg.CrossNamespaceAccess, _ = f.GetString("cross-namespace-access")
 			}
 		}
 	})

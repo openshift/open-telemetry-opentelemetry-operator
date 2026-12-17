@@ -1,0 +1,14 @@
+# With CROSS_NAMESPACE_ACCESS=Disabled (the OpenShift bundle), a reference to a collector
+# in another namespace is skipped: the pod runs without the sidecar.
+apiVersion: v1
+kind: Pod
+metadata:
+  annotations:
+    sidecar.opentelemetry.io/inject: "kuttl-otel-sidecar-other-namespace/sidecar-for-my-app"
+  labels:
+    app: my-pod-cross-namespace
+spec:
+  (length(containers[?name == 'otc-container'])): 0
+  (length(initContainers[?name == 'otc-container'] || `[]`)): 0
+status:
+  phase: Running

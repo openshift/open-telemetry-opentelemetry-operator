@@ -375,6 +375,15 @@ func (pm *instPodMutator) getInstrumentationInstance(ctx context.Context, ns cor
 
 	var instNamespacedName types.NamespacedName
 	if instNamespace, instName, namespaced := strings.Cut(instValue, "/"); namespaced {
+		if instNamespace != ns.Name && !pm.config.CrossNamespaceAllowed() {
+			// Skip only this annotation. Returning an error would make the webhook admit the pod
+			// without any mutation, dropping the other instrumentations and the sidecar too.
+			pm.Logger.Info("skipping auto-instrumentation injection, the referenced Instrumentation is in another namespace",
+				"podNamespace", ns.Name, "name", pod.Name, "generateName", pod.GenerateName,
+				"annotation", instAnnotation, "instrumentation", instValue,
+				"crossNamespaceAccess", pm.config.CrossNamespaceAccess)
+			return nil, nil
+		}
 		instNamespacedName = types.NamespacedName{Name: instName, Namespace: instNamespace}
 	} else {
 		instNamespacedName = types.NamespacedName{Name: instValue, Namespace: ns.Name}

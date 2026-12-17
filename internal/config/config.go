@@ -29,6 +29,12 @@ const (
 	defaultTargetAllocatorConfigMapEntry     = "targetallocator.yaml"
 	defaultOperatorOpAMPBridgeConfigMapEntry = "remoteconfiguration.yaml"
 	defaultOpenShiftWebhookReplicas          = 2
+
+	// CrossNamespaceAccessOpen lets pods reference a Collector (sidecar) or Instrumentation in any namespace.
+	CrossNamespaceAccessOpen = "Open"
+	// CrossNamespaceAccessDisabled skips sidecar and auto-instrumentation injection when a pod references
+	// a Collector or Instrumentation in a namespace other than its own.
+	CrossNamespaceAccessDisabled = "Disabled"
 )
 
 type ZapConfig struct {
@@ -160,6 +166,9 @@ type Config struct {
 	// Set to 1 to disable HA but keep the standalone deployment.
 	// Default is 2 for HA on OpenShift. Only scaling down (0 or 1) is supported via env var.
 	OpenShiftWebhookReplicas int32 `yaml:"openshift-webhook-replicas"`
+	// CrossNamespaceAccess controls whether pods can reference a Collector or Instrumentation in another
+	// namespace. Only "Open" and the default "" allow it. "Disabled", and any other value, skip such references.
+	CrossNamespaceAccess string `yaml:"cross-namespace-access"`
 }
 
 // Internal contains configuration that is propagated and cannot be accessed from the operator configuration.
@@ -252,6 +261,12 @@ func (c Config) ToStringMap() map[string]string {
 	var m map[string]string
 	_ = yaml.Unmarshal(b, &m)
 	return m
+}
+
+// CrossNamespaceAllowed reports whether pods can reference a Collector or Instrumentation in another namespace.
+// It fails closed: a value other than "Open" or "" does not allow it.
+func (c *Config) CrossNamespaceAllowed() bool {
+	return c.CrossNamespaceAccess == "" || c.CrossNamespaceAccess == CrossNamespaceAccessOpen
 }
 
 func (c *Config) Apply(configFile string) error {
