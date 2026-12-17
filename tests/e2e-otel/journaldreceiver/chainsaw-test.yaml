@@ -11,10 +11,6 @@ spec:
         file: otel-journaldreceiver.yaml
     - assert:
         file: otel-journaldreceiver-assert.yaml
-  - name: Wait for the journal logs to be collected
-    try:
-    - sleep:
-        duration: 60s
   - name: Check the collected Journal logs
     try:
     - script:
