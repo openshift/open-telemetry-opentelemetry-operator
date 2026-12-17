@@ -24,6 +24,7 @@ var (
 	errMultipleInstancesPossible = errors.New("multiple OpenTelemetry Collector instances available, cannot determine which one to select")
 	errNoInstancesAvailable      = errors.New("no OpenTelemetry Collector instances available")
 	errInstanceNotSidecar        = errors.New("the OpenTelemetry Collector's mode is not set to sidecar")
+	errCrossNamespaceNotAllowed  = errors.New("cross-namespace sidecar injection is not allowed")
 )
 
 type sidecarPodMutator struct {
@@ -68,6 +69,13 @@ func (p *sidecarPodMutator) Mutate(ctx context.Context, ns corev1.Namespace, pod
 	// which instance should it talk to?
 	otelcol, err := p.getCollectorInstance(ctx, ns, annValue)
 	if err != nil {
+		if errors.Is(err, errCrossNamespaceNotAllowed) {
+			// the pod is admitted without the sidecar
+			logger.Info("skipping sidecar injection, the referenced OpenTelemetry Collector is in another namespace",
+				"podNamespace", ns.Name, "generateName", pod.GenerateName, "collector", annValue,
+				"crossNamespaceAccess", p.config.CrossNamespaceAccess)
+			return pod, nil
+		}
 		if errors.Is(err, errMultipleInstancesPossible) || errors.Is(err, errNoInstancesAvailable) || errors.Is(err, errInstanceNotSidecar) {
 			// we still allow the pod to be created, but we log a message to the operator's logs
 			logger.Error(err, "failed to select an OpenTelemetry Collector instance for this pod's sidecar")
@@ -98,6 +106,9 @@ func (p *sidecarPodMutator) getCollectorInstance(ctx context.Context, ns corev1.
 	var nsnOtelcol types.NamespacedName
 	instNamespace, instName, namespaced := strings.Cut(ann, "/")
 	if namespaced {
+		if instNamespace != ns.Name && !p.config.CrossNamespaceAllowed() {
+			return otelcol, errCrossNamespaceNotAllowed
+		}
 		nsnOtelcol = types.NamespacedName{Name: instName, Namespace: instNamespace}
 	} else {
 		nsnOtelcol = types.NamespacedName{Name: ann, Namespace: ns.Name}

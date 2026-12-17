@@ -1,0 +1,20 @@
+# The Deployment is created in the test namespace, so the annotation references a collector in another namespace.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: my-deployment-cross-namespace
+spec:
+  selector:
+    matchLabels:
+      app: my-pod-cross-namespace
+  replicas: 1
+  template:
+    metadata:
+      labels:
+        app: my-pod-cross-namespace
+      annotations:
+        sidecar.opentelemetry.io/inject: "kuttl-otel-sidecar-other-namespace/sidecar-for-my-app"
+    spec:
+      containers:
+      - name: myapp
+        image: ghcr.io/open-telemetry/opentelemetry-operator/e2e-test-app-python:main
