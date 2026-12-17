@@ -38,13 +38,12 @@ The test uses the following key resources that are included in this directory:
 
 The test follows this sequence as defined in [`chainsaw-test.yaml`](./chainsaw-test.yaml):
 
-1. **Create OpenTelemetry Collector** - Deploy from [`otel-journaldreceiver.yaml`](./otel-journaldreceiver.yaml)
-2. **Wait for Log Collection** - Allow time for journal logs to be collected
-3. **Verify Log Collection** - Execute [`check_logs.sh`](./check_logs.sh) validation script
+1. **Create OpenTelemetry Collector** - Deploy from [`otel-journaldreceiver.yaml`](./otel-journaldreceiver.yaml) and wait until the DaemonSet has at least one pod scheduled and all scheduled pods are ready
+2. **Verify Log Collection** - Execute [`check_logs.sh`](./check_logs.sh) validation script, which retries for up to 4 minutes
 
 ## 🔍 Verification
 
-The verification is handled by [`check_logs.sh`](./check_logs.sh), which validates the collection of systemd journal logs by checking for specific fields:
+The verification is handled by [`check_logs.sh`](./check_logs.sh), which validates the collection of systemd journal logs by checking a collector pod's logs (a Ready one if available) for specific fields. It re-lists the pods and retries every 10 seconds until all fields are found, and fails after 4 minutes, printing the fields still missing:
 - `_SYSTEMD_UNIT` - Systemd unit information
 - `_UID` - User ID
 - `_HOSTNAME` - Hostname
