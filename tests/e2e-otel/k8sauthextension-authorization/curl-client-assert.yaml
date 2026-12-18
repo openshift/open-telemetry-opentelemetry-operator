@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: curl-client
+  namespace: chainsaw-k8sauth-team-a
+status:
+  phase: Running
