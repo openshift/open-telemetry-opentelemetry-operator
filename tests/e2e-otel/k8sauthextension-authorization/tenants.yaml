@@ -1,0 +1,93 @@
+# Three tenant namespaces. team-a and team-b have a pipeline in the gateway; team-c is allowed by
+# RBAC but has no pipeline, so its traces must land in the unmatched pipeline.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: chainsaw-k8sauth-team-a
+
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: chainsaw-k8sauth-team-b
+
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: chainsaw-k8sauth-team-c
+
+---
+# The access check of the gateway asks Kubernetes RBAC whether the sender may create "traces" of the
+# API group telemetry.opentelemetry.io in the destination namespace. No such resource has to
+# exist: RBAC only compares the names.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: chainsaw-k8sauth-traces-writer
+rules:
+- apiGroups: ["telemetry.opentelemetry.io"]
+  resources: ["traces"]
+  verbs: ["create"]
+
+---
+# Each tenant may write to its own namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: chainsaw-k8sauth-traces-writer
+  namespace: chainsaw-k8sauth-team-a
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: chainsaw-k8sauth-traces-writer
+subjects:
+- kind: ServiceAccount
+  name: chainsaw-k8sauth-sender-collector
+  namespace: chainsaw-k8sauth-team-a
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: chainsaw-k8sauth-traces-writer
+  namespace: chainsaw-k8sauth-team-b
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: chainsaw-k8sauth-traces-writer
+subjects:
+- kind: ServiceAccount
+  name: chainsaw-k8sauth-sender-collector
+  namespace: chainsaw-k8sauth-team-b
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: chainsaw-k8sauth-traces-writer
+  namespace: chainsaw-k8sauth-team-c
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: chainsaw-k8sauth-traces-writer
+subjects:
+- kind: ServiceAccount
+  name: chainsaw-k8sauth-sender-collector
+  namespace: chainsaw-k8sauth-team-c
+
+---
+# The fixed access check asks about the namespace of the gateway. Only team-a may use it.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: chainsaw-k8sauth-traces-writer
+  namespace: chainsaw-k8sauth-authz
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: chainsaw-k8sauth-traces-writer
+subjects:
+- kind: ServiceAccount
+  name: chainsaw-k8sauth-sender-collector
+  namespace: chainsaw-k8sauth-team-a

@@ -1,0 +1,62 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: k8sauthextension-authorization
+spec:
+  # A static namespace: the RBAC subjects, the fixed access check and the certificate names contain it.
+  namespace: chainsaw-k8sauth-authz
+  steps:
+  - name: Create the tenant namespaces and the RBAC that allows each tenant to write to its own namespace
+    try:
+    - apply:
+        file: tenants.yaml
+  - name: Generate the certificates of the gateway collector
+    try:
+    - script:
+        timeout: 2m
+        content: ./generate_certs.sh
+  - name: Create the backend collectors of the tenants
+    try:
+    - apply:
+        file: otel-backends.yaml
+    - assert:
+        file: otel-backends-assert.yaml
+  - name: Create the gateway collector with the k8s_auth access check and one pipeline for each tenant
+    try:
+    - apply:
+        file: otel-gateway.yaml
+    - assert:
+        file: otel-gateway-assert.yaml
+  - name: Create the sender collectors in the tenant namespaces
+    try:
+    - apply:
+        file: otel-senders.yaml
+    - assert:
+        file: otel-senders-assert.yaml
+  - name: Generate traces to ingest in the sender collectors
+    try:
+    # create and not apply: jobs that a stopped earlier run left behind must fail the test,
+    # because they would be complete already without sending anything.
+    - create:
+        file: generate-traces.yaml
+    - assert:
+        file: generate-traces-assert.yaml
+  - name: Check that the traces of each tenant reach only its own pipeline
+    try:
+    - script:
+        timeout: 5m
+        content: ./check_accepted.sh
+  - name: Check that the gateway collector rejects senders that are not allowed to write to the destination
+    try:
+    - script:
+        timeout: 5m
+        content: ./check_rejected.sh
+  - name: Check that a request with a repeated destination header is rejected
+    try:
+    - apply:
+        file: curl-client.yaml
+    - assert:
+        file: curl-client-assert.yaml
+    - script:
+        timeout: 5m
+        content: ./check_repeated_header.sh

@@ -1,0 +1,18 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: chainsaw-k8sauth-sender-collector
+status:
+  availableReplicas: 1
+  readyReplicas: 1
+  replicas: 1
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: chainsaw-k8sauth-sender-rejected-collector
+status:
+  availableReplicas: 1
+  readyReplicas: 1
+  replicas: 1
