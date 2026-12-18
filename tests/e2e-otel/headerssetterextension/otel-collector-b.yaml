@@ -3,7 +3,6 @@ kind: OpenTelemetryCollector
 metadata:
   name: hse-b
 spec:
-  image: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.164.0
   config:
     receivers:
       otlp:

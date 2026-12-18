@@ -15,7 +15,6 @@ kind: OpenTelemetryCollector
 metadata:
   name: chainsaw-k8sauth-mlflow-sender-a
 spec:
-  image: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.164.0
   mode: deployment
   serviceAccount: chainsaw-k8sauth-mlflow-editor-a
   resources:
@@ -163,7 +162,6 @@ kind: OpenTelemetryCollector
 metadata:
   name: chainsaw-k8sauth-mlflow-sender-nobind
 spec:
-  image: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.164.0
   mode: deployment
   serviceAccount: chainsaw-k8sauth-mlflow-nobind
   resources:

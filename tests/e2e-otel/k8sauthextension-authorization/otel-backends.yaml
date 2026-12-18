@@ -15,7 +15,6 @@ kind: OpenTelemetryCollector
 metadata:
   name: chainsaw-k8sauth-backend-team-a
 spec:
-  image: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.164.0
   mode: deployment
   serviceAccount: chainsaw-k8sauth-backend
   resources:
@@ -56,7 +55,6 @@ kind: OpenTelemetryCollector
 metadata:
   name: chainsaw-k8sauth-backend-team-b
 spec:
-  image: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.164.0
   mode: deployment
   serviceAccount: chainsaw-k8sauth-backend
   resources:

@@ -5,7 +5,6 @@ metadata:
   namespace: chainsaw-gba
 spec:
   mode: deployment
-  image: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.164.0
   observability:
     metrics:
       enableMetrics: true

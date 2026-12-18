@@ -3,7 +3,6 @@ kind: OpenTelemetryCollector
 metadata:
   name: emf
 spec:
-  image: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.164.0
   mode: deployment
   # the requests and limits of the documented configuration; the limit is the reference of memory_limiter
   resources:

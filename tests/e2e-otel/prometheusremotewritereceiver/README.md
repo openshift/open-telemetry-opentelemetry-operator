@@ -73,7 +73,7 @@ The test follows this sequence as defined in [`chainsaw-test.yaml`](./chainsaw-t
 ### Sender Collector Prometheus Remote Write (v2) Configuration:
 - **Target Endpoint**: `http://otel-receiver-collector:9090/api/v1/write`
 - **Protocol**: Prometheus Remote Write v2 (enabled via feature gate + v2 protobuf)
-- **Collector Image**: `opentelemetry-collector-contrib:0.164.0`
+- **Collector Image**: the operator's default collector image (the Red Hat collector in the product, the image of `RELATED_IMAGE_COLLECTOR` in CI)
 
 ### Simplified Architecture:
 ```

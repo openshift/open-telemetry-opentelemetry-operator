@@ -3,7 +3,6 @@ kind: OpenTelemetryCollector
 metadata:
   name: webhookdefault
 spec:
-  image: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.164.0
   config:
     receivers:
       # The receiver has no default port, so the endpoint is required: the operator's webhook_event

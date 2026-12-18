@@ -4,7 +4,6 @@ metadata:
   name: probabilistic-hash-seed
   namespace: chainsaw-probabilistic-sampler
 spec:
-  image: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.164.0
   mode: deployment
   config:
     receivers:
