@@ -1,0 +1,220 @@
+# Two MLflow workspaces. In MLflow on Red Hat OpenShift AI a workspace is a namespace: every
+# namespace is a workspace, there is no label to select them. Nothing runs in these namespaces:
+# they hold the RoleBindings that MLflow and the gateway check.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: chainsaw-k8sauth-mlflow-team-a
+
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: chainsaw-k8sauth-mlflow-team-b
+
+---
+# The gateway verifies tokens (TokenReview) and checks access (SubjectAccessReview).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: chainsaw-k8sauth-mlflow-auth-delegator
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: system:auth-delegator
+subjects:
+- kind: ServiceAccount
+  name: chainsaw-k8sauth-gw-collector
+  namespace: chainsaw-k8sauth-mlflow
+
+---
+# The senders. All RBAC is created in the first step, before any sender sends its first request:
+# MLflow keeps each answer of the API server for 300 seconds, so a RoleBinding that came after the
+# first request of a sender would not count for the rest of the test.
+#
+# RHOAI's MLflow checks every request with the token of the caller (SelfSubjectAccessReview) on
+# the resource "experiments" of the API group mlflow.kubeflow.org, in the namespace of the
+# workspace, and RHOAI adds that check to the standard ClusterRoles: "edit" and "admin" have
+# create, update, get and list; "view" has get and list.
+#
+# The editor of team-a. The gRPC sender collector runs with this service account, so its pod
+# gets its token.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: chainsaw-k8sauth-mlflow-editor-a
+  namespace: chainsaw-k8sauth-mlflow
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: chainsaw-k8sauth-mlflow-editor-a
+  namespace: chainsaw-k8sauth-mlflow-team-a
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: edit
+subjects:
+- kind: ServiceAccount
+  name: chainsaw-k8sauth-mlflow-editor-a
+  namespace: chainsaw-k8sauth-mlflow
+
+---
+# The admin of team-b. No pod runs with it: the check script asks the API server for a token.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: chainsaw-k8sauth-mlflow-admin-b
+  namespace: chainsaw-k8sauth-mlflow
+automountServiceAccountToken: false
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: chainsaw-k8sauth-mlflow-admin-b
+  namespace: chainsaw-k8sauth-mlflow-team-b
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: admin
+subjects:
+- kind: ServiceAccount
+  name: chainsaw-k8sauth-mlflow-admin-b
+  namespace: chainsaw-k8sauth-mlflow
+
+---
+# The MLflow integration of team-a: RHOAI's own ClusterRole for the MLflow operator integration.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: chainsaw-k8sauth-mlflow-integration-a
+  namespace: chainsaw-k8sauth-mlflow
+automountServiceAccountToken: false
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: chainsaw-k8sauth-mlflow-integration-a
+  namespace: chainsaw-k8sauth-mlflow-team-a
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: mlflow-operator-mlflow-integration
+subjects:
+- kind: ServiceAccount
+  name: chainsaw-k8sauth-mlflow-integration-a
+  namespace: chainsaw-k8sauth-mlflow
+
+---
+# A viewer of team-a: the standard ClusterRole "view".
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: chainsaw-k8sauth-mlflow-viewer-a
+  namespace: chainsaw-k8sauth-mlflow
+automountServiceAccountToken: false
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: chainsaw-k8sauth-mlflow-viewer-a
+  namespace: chainsaw-k8sauth-mlflow-team-a
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: view
+subjects:
+- kind: ServiceAccount
+  name: chainsaw-k8sauth-mlflow-viewer-a
+  namespace: chainsaw-k8sauth-mlflow
+
+---
+# A sender with a valid token and no RoleBinding. The gateway accepts its token, and MLflow
+# denies it. The gRPC sender collector of the denied case runs with it.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: chainsaw-k8sauth-mlflow-nobind
+  namespace: chainsaw-k8sauth-mlflow
+
+---
+# A sender that may write to one experiment of team-a only, named in the Role. MLflow accepts it
+# for that experiment. The access check of the gateway cannot name the experiment (the request
+# carries the ID of the experiment and RBAC compares the name), so the gateway denies it.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: chainsaw-k8sauth-mlflow-named
+  namespace: chainsaw-k8sauth-mlflow
+automountServiceAccountToken: false
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: chainsaw-k8sauth-mlflow-named
+  namespace: chainsaw-k8sauth-mlflow-team-a
+rules:
+- apiGroups: ["mlflow.kubeflow.org"]
+  resources: ["experiments"]
+  # The experiment that create_experiments.sh creates in team-a.
+  resourceNames: ["chainsaw-team-a-traces"]
+  verbs: ["update"]
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: chainsaw-k8sauth-mlflow-named
+  namespace: chainsaw-k8sauth-mlflow-team-a
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: chainsaw-k8sauth-mlflow-named
+subjects:
+- kind: ServiceAccount
+  name: chainsaw-k8sauth-mlflow-named
+  namespace: chainsaw-k8sauth-mlflow
+
+---
+# The check scripts read traces from MLflow with this service account, in both workspaces.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: chainsaw-k8sauth-mlflow-reader
+  namespace: chainsaw-k8sauth-mlflow
+automountServiceAccountToken: false
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: chainsaw-k8sauth-mlflow-reader
+  namespace: chainsaw-k8sauth-mlflow-team-a
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: view
+subjects:
+- kind: ServiceAccount
+  name: chainsaw-k8sauth-mlflow-reader
+  namespace: chainsaw-k8sauth-mlflow
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: chainsaw-k8sauth-mlflow-reader
+  namespace: chainsaw-k8sauth-mlflow-team-b
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: view
+subjects:
+- kind: ServiceAccount
+  name: chainsaw-k8sauth-mlflow-reader
+  namespace: chainsaw-k8sauth-mlflow

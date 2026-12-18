@@ -1,0 +1,17 @@
+# The DSCInitialization that Red Hat OpenShift AI (RHOAI) needs before any DataScienceCluster.
+# setup_rhoai.sh creates this only when no DSCInitialization exists. An existing one is reused as
+# it is, unless it is being deleted or has another applicationsNamespace: then the test fails.
+apiVersion: dscinitialization.opendatahub.io/v2
+kind: DSCInitialization
+metadata:
+  name: default-dsci
+  labels:
+    chainsaw-k8sauth-mlflow/created: "true"
+spec:
+  applicationsNamespace: redhat-ods-applications
+  monitoring:
+    managementState: Removed
+    namespace: redhat-ods-monitoring
+  trustedCABundle:
+    managementState: Managed
+    customCABundle: ""

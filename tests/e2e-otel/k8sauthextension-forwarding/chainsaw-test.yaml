@@ -1,0 +1,59 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: k8sauthextension-forwarding
+spec:
+  # A static namespace: the RBAC subjects, the access checks and the certificate names contain it.
+  namespace: chainsaw-k8sauth-fwd
+  steps:
+  - name: Create the tenant namespaces and the RBAC for the access checks of the gateway and the backend
+    try:
+    - apply:
+        file: rbac.yaml
+  - name: Generate the certificates of the gateway and the backend collector
+    try:
+    - script:
+        timeout: 2m
+        content: ./generate_certs.sh
+  - name: Create the backend collector that shows the forwarded headers and checks the forwarded token
+    try:
+    - apply:
+        file: otel-backend.yaml
+    - assert:
+        file: otel-backend-assert.yaml
+  - name: Create the gateway collector with a token passthrough pipeline and one pipeline for every tenant
+    try:
+    - apply:
+        file: otel-gateway.yaml
+    - assert:
+        file: otel-gateway-assert.yaml
+  - name: Create the sender collectors of the two tenants
+    try:
+    - apply:
+        file: otel-senders.yaml
+    - assert:
+        file: otel-senders-assert.yaml
+  - name: Generate traces of two tenants at the same time
+    try:
+    # create and not apply: a job that a stopped earlier run left behind must fail the test,
+    # because it would be complete already without sending anything.
+    - create:
+        file: generate-traces.yaml
+    - assert:
+        file: generate-traces-assert.yaml
+  - name: Check that each tenant reached the backend with its own tenant header
+    try:
+    - script:
+        timeout: 5m
+        content: ./check_tenants.sh
+  - name: Create the pod for the requests that are sent without a sender collector
+    try:
+    - apply:
+        file: curl-client.yaml
+    - assert:
+        file: curl-client-assert.yaml
+  - name: Check the fixed tenant header, the forwarded token and the denial of the backend
+    try:
+    - script:
+        timeout: 5m
+        content: ./check_passthrough.sh

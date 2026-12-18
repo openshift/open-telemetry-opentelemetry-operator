@@ -1,0 +1,104 @@
+# One generator for each gRPC case. Each sends 3 traces, without batching.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: generate-traces
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: allowed
+        image: ghcr.io/open-telemetry/opentelemetry-collector-contrib/telemetrygen:v0.150.0
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+        resources:
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            cpu: 200m
+            memory: 128Mi
+        args:
+        - traces
+        - --otlp-endpoint=chainsaw-k8sauth-mlflow-sender-a-collector:4317
+        - --otlp-insecure=true
+        - --traces=3
+        - --rate=1
+        - --batch=false
+        - --service=k8sauth-mlflow-grpc-allowed
+      - name: other-workspace
+        image: ghcr.io/open-telemetry/opentelemetry-collector-contrib/telemetrygen:v0.150.0
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+        resources:
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            cpu: 200m
+            memory: 128Mi
+        args:
+        - traces
+        - --otlp-endpoint=chainsaw-k8sauth-mlflow-sender-a-collector:4327
+        - --otlp-insecure=true
+        - --traces=3
+        - --rate=1
+        - --batch=false
+        - --service=k8sauth-mlflow-grpc-other-workspace
+      - name: fixed
+        image: ghcr.io/open-telemetry/opentelemetry-collector-contrib/telemetrygen:v0.150.0
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+        resources:
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            cpu: 200m
+            memory: 128Mi
+        args:
+        - traces
+        - --otlp-endpoint=chainsaw-k8sauth-mlflow-sender-a-collector:4337
+        - --otlp-insecure=true
+        - --traces=3
+        - --rate=1
+        - --batch=false
+        - --service=k8sauth-mlflow-grpc-fixed
+      - name: nobind
+        image: ghcr.io/open-telemetry/opentelemetry-collector-contrib/telemetrygen:v0.150.0
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+        resources:
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            cpu: 200m
+            memory: 128Mi
+        args:
+        - traces
+        - --otlp-endpoint=chainsaw-k8sauth-mlflow-sender-nobind-collector:4317
+        - --otlp-insecure=true
+        - --traces=3
+        - --rate=1
+        - --batch=false
+        - --service=k8sauth-mlflow-grpc-nobind
+      restartPolicy: Never

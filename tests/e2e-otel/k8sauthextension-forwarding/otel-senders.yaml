@@ -1,0 +1,124 @@
+# One sender collector for each tenant. It presents the service account token of its own pod and
+# names its tenant in the x-tenant header. Both senders use the one receiver of the gateway
+# whose pipeline serves every tenant. They run in the namespace of the test, so the tenant is
+# not the namespace of the sender: the backend can only know it from the forwarded header.
+apiVersion: opentelemetry.io/v1beta1
+kind: OpenTelemetryCollector
+metadata:
+  name: chainsaw-k8sauth-sender-a
+spec:
+  image: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.164.0
+  mode: deployment
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+  securityContext:
+    runAsNonRoot: true
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: ["ALL"]
+    seccompProfile:
+      type: RuntimeDefault
+  volumes:
+  - name: gateway-ca
+    configMap:
+      name: chainsaw-k8sauth-ca
+  volumeMounts:
+  - name: gateway-ca
+    mountPath: /certs
+  config:
+    extensions:
+      bearertokenauth:
+        filename: /var/run/secrets/kubernetes.io/serviceaccount/token
+
+    receivers:
+      otlp:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:4317
+
+    exporters:
+      otlp:
+        endpoint: chainsaw-k8sauth-gw-collector:4327
+        tls:
+          ca_file: /certs/ca.crt
+        auth:
+          authenticator: bearertokenauth
+        headers:
+          x-tenant: chainsaw-k8sauth-fwd-team-a
+          # The gateway must not pass this header on: the backend gets the tenant that the
+          # gateway checked.
+          x-scope-orgid: spoofed
+
+    service:
+      extensions: [bearertokenauth]
+      pipelines:
+        traces:
+          receivers: [otlp]
+          exporters: [otlp]
+
+---
+apiVersion: opentelemetry.io/v1beta1
+kind: OpenTelemetryCollector
+metadata:
+  name: chainsaw-k8sauth-sender-b
+spec:
+  image: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.164.0
+  mode: deployment
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+  securityContext:
+    runAsNonRoot: true
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: ["ALL"]
+    seccompProfile:
+      type: RuntimeDefault
+  volumes:
+  - name: gateway-ca
+    configMap:
+      name: chainsaw-k8sauth-ca
+  volumeMounts:
+  - name: gateway-ca
+    mountPath: /certs
+  config:
+    extensions:
+      bearertokenauth:
+        filename: /var/run/secrets/kubernetes.io/serviceaccount/token
+
+    receivers:
+      otlp:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:4317
+
+    exporters:
+      otlp:
+        endpoint: chainsaw-k8sauth-gw-collector:4327
+        tls:
+          ca_file: /certs/ca.crt
+        auth:
+          authenticator: bearertokenauth
+        headers:
+          x-tenant: chainsaw-k8sauth-fwd-team-b
+          # The gateway must not pass this header on: the backend gets the tenant that the
+          # gateway checked.
+          x-scope-orgid: spoofed
+
+    service:
+      extensions: [bearertokenauth]
+      pipelines:
+        traces:
+          receivers: [otlp]
+          exporters: [otlp]
