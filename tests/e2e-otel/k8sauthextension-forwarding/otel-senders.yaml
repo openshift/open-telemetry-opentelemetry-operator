@@ -7,7 +7,7 @@ kind: OpenTelemetryCollector
 metadata:
   name: chainsaw-k8sauth-sender-a
 spec:
-  image: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.164.0
+  image: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.165.0
   mode: deployment
   resources:
     requests:
@@ -68,7 +68,7 @@ kind: OpenTelemetryCollector
 metadata:
   name: chainsaw-k8sauth-sender-b
 spec:
-  image: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.164.0
+  image: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.165.0
   mode: deployment
   resources:
     requests:

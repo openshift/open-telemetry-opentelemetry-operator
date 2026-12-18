@@ -3,7 +3,7 @@ kind: OpenTelemetryCollector
 metadata:
   name: hse-a
 spec:
-  image: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.164.0
+  image: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.165.0
   config:
     extensions:
       headers_setter:
