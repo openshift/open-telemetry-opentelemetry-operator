@@ -227,6 +227,8 @@ When adding new component tests:
 4. Add verification scripts and assertions
 5. Document component-specific considerations
 
+The tests pin the contrib collector image to the `opentelemetry-collector` version in `versions.txt`. After that version changes, run `tests/e2e-otel/hack/sync-collector-version.sh` (with `--check` it only reports a mismatch).
+
 ## 📖 Additional Resources
 
 - [OpenTelemetry Collector Documentation](https://opentelemetry.io/docs/collector/)
