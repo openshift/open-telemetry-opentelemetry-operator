@@ -3,7 +3,7 @@ kind: OpenTelemetryCollector
 metadata:
   name: pprofextension
 spec:
-  image: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.164.0
+  image: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.165.0
   # The operator does not know about the pprof extension, so its HTTP port
   # has to be exposed explicitly on the collector Service.
   ports:
