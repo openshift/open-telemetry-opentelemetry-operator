@@ -1,0 +1,68 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: k8sauthextension
+spec:
+  # A static namespace: the identity attributes and the certificate names contain it.
+  namespace: chainsaw-k8sauth
+  steps:
+  - name: Generate the certificates of the gateway collector
+    try:
+    - script:
+        timeout: 2m
+        content: ./generate_certs.sh
+  - name: Create the gateway collector with the k8s_auth extension in the OTLP receivers
+    try:
+    - apply:
+        file: otel-gateway.yaml
+    - assert:
+        file: otel-gateway-assert.yaml
+  - name: Create the sender collectors with the bearertokenauth extension in the OTLP exporters
+    try:
+    - apply:
+        file: otel-senders.yaml
+    - assert:
+        file: otel-senders-assert.yaml
+  - name: Generate traces to ingest in the sender collectors
+    try:
+    # create and not apply: jobs that a stopped earlier run left behind must fail the test,
+    # because they would be complete already without sending anything.
+    - create:
+        file: generate-traces.yaml
+    - assert:
+        file: generate-traces-assert.yaml
+  - name: Check the accepted traces and their identity attributes in the gateway collector
+    try:
+    - script:
+        timeout: 5m
+        content: ./check_accepted.sh
+  - name: Check that the gateway collector rejects senders without a valid token
+    try:
+    - script:
+        timeout: 5m
+        content: ./check_rejected.sh
+  - name: Create the pods for the requests that are sent without a sender collector
+    try:
+    - apply:
+        file: direct-clients.yaml
+    - assert:
+        file: direct-clients-assert.yaml
+  - name: Check that the token of a deleted pod is rejected after the cache time
+    try:
+    - script:
+        timeout: 5m
+        content: ./check_deleted_pod_token.sh
+  - name: Check that the tokens of a pod for AWS STS and for OpenShift are rejected
+    try:
+    - script:
+        timeout: 5m
+        content: ./check_cloud_tokens.sh
+  - name: Check that an OpenShift user token is accepted without service account attributes
+    try:
+    - script:
+        timeout: 5m
+        content: ./check_user_token.sh
+    finally:
+    - script:
+        timeout: 2m
+        content: ./cleanup_user_token.sh
