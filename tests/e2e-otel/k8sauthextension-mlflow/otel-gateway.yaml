@@ -1,0 +1,181 @@
+apiVersion: opentelemetry.io/v1beta1
+kind: OpenTelemetryCollector
+metadata:
+  name: chainsaw-k8sauth-gw
+spec:
+  # The k8s_auth extension is not in the upstream contrib image. This is a test build of
+  # https://github.com/openshift/redhat-opentelemetry-collector/pull/381; replace it with the
+  # product image once that has the extension.
+  # The image is pinned by digest, so that a tag that moves cannot change what the test runs.
+  # The digest decides which image runs and the tag is only a name for the reader, so change
+  # both together.
+  image: quay.io/rhn_support_ikanse/opentelemetry-collector:k8sauth-637704a@sha256:179ed52c672b8e5a925731a1d235d53cf88dd9a67483ebc1ad309bc1600d2671
+  mode: deployment
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+  securityContext:
+    runAsNonRoot: true
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: ["ALL"]
+    seccompProfile:
+      type: RuntimeDefault
+  # The ID of the experiment of team-a, which create_experiments.sh found.
+  env:
+  - name: TEAM_A_EXPERIMENT_ID
+    valueFrom:
+      configMapKeyRef:
+        name: chainsaw-k8sauth-mlflow-experiments
+        key: team-a
+  volumes:
+  - name: server-cert
+    secret:
+      secretName: chainsaw-k8sauth-server-cert
+  - name: mlflow-ca
+    configMap:
+      name: chainsaw-k8sauth-mlflow-service-ca
+  volumeMounts:
+  - name: server-cert
+    mountPath: /certs
+    readOnly: true
+  - name: mlflow-ca
+    mountPath: /mlflow-ca
+    readOnly: true
+  config:
+    extensions:
+      # With it, the operator gives the pod a readiness probe, so the assert of the Deployment
+      # waits until the gateway takes requests.
+      health_check:
+        endpoint: 0.0.0.0:13133
+      # Authentication only. The fixed pipeline leaves the access check to MLflow, which makes
+      # it with the forwarded token.
+      k8s_auth/authn: {}
+      # The access check that MLflow makes for OTLP traces, for the workspace that the sender
+      # names in the X-MLFLOW-WORKSPACE header: "update" on "experiments" of the API group
+      # mlflow.kubeflow.org in that namespace. MLflow also names the experiment in its check,
+      # which the gateway cannot do: the request has the ID of the experiment, not its name. So
+      # this check names no experiment, and a Role that grants only named experiments
+      # (resourceNames) does not match it.
+      k8s_auth/workspace:
+        authorization:
+          resource_attributes:
+            group: mlflow.kubeflow.org
+            resource: experiments
+            verb: update
+            namespace_from_header: x-mlflow-workspace
+      # A fixed workspace and experiment, and the token of the sender for the check of MLflow.
+      headers_setter/fixed:
+        headers:
+        - action: upsert
+          key: X-MLFLOW-WORKSPACE
+          value: chainsaw-k8sauth-mlflow-team-a
+        - action: upsert
+          key: x-mlflow-experiment-id
+          value: ${env:TEAM_A_EXPERIMENT_ID}
+        - action: upsert
+          key: Authorization
+          from_context: authorization
+      # The workspace and the experiment that the sender named, and its token. Forwarding the
+      # experiment header unchecked is safe only because MLflow checks it with the forwarded
+      # token.
+      headers_setter/forward:
+        headers:
+        - action: upsert
+          key: X-MLFLOW-WORKSPACE
+          from_context: x-mlflow-workspace
+        - action: upsert
+          key: x-mlflow-experiment-id
+          from_context: x-mlflow-experiment-id
+        - action: upsert
+          key: Authorization
+          from_context: authorization
+
+    receivers:
+      # include_metadata keeps the request headers for the headers setter extensions.
+      otlp/fixed:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:4317
+            include_metadata: true
+            tls:
+              cert_file: /certs/server.crt
+              key_file: /certs/server.key
+            auth:
+              authenticator: k8s_auth/authn
+          http:
+            endpoint: 0.0.0.0:4318
+            include_metadata: true
+            tls:
+              cert_file: /certs/server.crt
+              key_file: /certs/server.key
+            auth:
+              authenticator: k8s_auth/authn
+      otlp/forward:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:4327
+            include_metadata: true
+            tls:
+              cert_file: /certs/server.crt
+              key_file: /certs/server.key
+            auth:
+              authenticator: k8s_auth/workspace
+          http:
+            endpoint: 0.0.0.0:4328
+            include_metadata: true
+            tls:
+              cert_file: /certs/server.crt
+              key_file: /certs/server.key
+            auth:
+              authenticator: k8s_auth/workspace
+
+    exporters:
+      # RHOAI's MLflow takes OTLP over HTTP only, at the root of its service; the exporter adds
+      # /v1/traces. Both pipelines are synchronous: no batch processor and no sending queue, so
+      # the answer of MLflow goes back to the sender. TLS, because the request carries the token.
+      # The CA is the OpenShift service CA that signs the certificate of the MLflow Service, from
+      # mlflow-ca.yaml.
+      otlphttp/fixed:
+        endpoint: https://mlflow.redhat-ods-applications.svc:8443
+        tls:
+          ca_file: /mlflow-ca/service-ca.crt
+        auth:
+          authenticator: headers_setter/fixed
+        sending_queue:
+          enabled: false
+        # No retries: a request that MLflow answers with an error must reach MLflow only once,
+        # because the check script counts the requests in the access log of MLflow.
+        retry_on_failure:
+          enabled: false
+      otlphttp/forward:
+        endpoint: https://mlflow.redhat-ods-applications.svc:8443
+        tls:
+          ca_file: /mlflow-ca/service-ca.crt
+        auth:
+          authenticator: headers_setter/forward
+        sending_queue:
+          enabled: false
+        retry_on_failure:
+          enabled: false
+
+    service:
+      extensions: [health_check, k8s_auth/authn, k8s_auth/workspace, headers_setter/fixed, headers_setter/forward]
+      telemetry:
+        logs:
+          # The check scripts count log lines. The collector samples equal log messages by
+          # default, so sampling is turned off.
+          sampling:
+            enabled: false
+      pipelines:
+        traces/fixed:
+          receivers: [otlp/fixed]
+          exporters: [otlphttp/fixed]
+        traces/forward:
+          receivers: [otlp/forward]
+          exporters: [otlphttp/forward]

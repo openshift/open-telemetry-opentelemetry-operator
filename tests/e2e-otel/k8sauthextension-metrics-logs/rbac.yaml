@@ -1,0 +1,37 @@
+# The access check of the gateway asks Kubernetes RBAC whether the sender may create "telemetry"
+# of the API group telemetry.opentelemetry.io in the namespace of the gateway. No such resource
+# has to exist: RBAC only compares the names.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: chainsaw-k8sauth-metrics-logs-writer
+rules:
+- apiGroups: ["telemetry.opentelemetry.io"]
+  resources: ["telemetry"]
+  verbs: ["create"]
+
+---
+# The sender collector may use the gateway. The test creates this RoleBinding before the sender,
+# so that the gateway never keeps a denied answer for it in its cache.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: chainsaw-k8sauth-metrics-logs-writer
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: chainsaw-k8sauth-metrics-logs-writer
+subjects:
+- kind: ServiceAccount
+  name: chainsaw-k8sauth-sender-collector
+  namespace: chainsaw-k8sauth-metrics-logs
+
+---
+# A service account with no RoleBinding. Its token is a valid Kubernetes token, so the gateway
+# knows who the sender is, and the access check must deny it. No pod runs with this service
+# account: the check script asks the API server for a token of it.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: chainsaw-k8sauth-no-access
+automountServiceAccountToken: false

@@ -1,0 +1,133 @@
+# The backend stands in for a trace store behind the gateway. It prints what it receives, and it
+# stamps what the gateway sent with the request into resource attributes, so that the check
+# scripts can read it: the tenant header, and a SHA-256 digest of the Authorization header. The
+# token itself is never put into an attribute, because the debug exporter would print it.
+apiVersion: opentelemetry.io/v1beta1
+kind: OpenTelemetryCollector
+metadata:
+  name: chainsaw-k8sauth-backend
+spec:
+  # The receiver that checks the forwarded token needs the k8s_auth extension, which is not in
+  # the upstream contrib image. This is a test build of
+  # https://github.com/openshift/redhat-opentelemetry-collector/pull/381; replace it with the
+  # product image once that has the extension.
+  # The image is pinned by digest, so that a tag that moves cannot change what the test runs.
+  # The digest decides which image runs and the tag is only a name for the reader, so change
+  # both together.
+  image: quay.io/rhn_support_ikanse/opentelemetry-collector:k8sauth-637704a@sha256:179ed52c672b8e5a925731a1d235d53cf88dd9a67483ebc1ad309bc1600d2671
+  mode: deployment
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+  securityContext:
+    runAsNonRoot: true
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: ["ALL"]
+    seccompProfile:
+      type: RuntimeDefault
+  volumes:
+  - name: server-cert
+    secret:
+      secretName: chainsaw-k8sauth-server-cert
+  volumeMounts:
+  - name: server-cert
+    mountPath: /certs
+    readOnly: true
+  config:
+    extensions:
+      # A backend with its own access control: it verifies the token that the gateway forwards
+      # and asks Kubernetes RBAC whether that sender may write to the backend.
+      k8s_auth:
+        authorization:
+          resource_attributes:
+            group: telemetry.opentelemetry.io
+            resource: traces
+            verb: create
+            namespace: chainsaw-k8sauth-fwd
+
+    receivers:
+      # For the pipeline of the gateway that forwards the token of the sender.
+      otlp/checked:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:4317
+            include_metadata: true
+            tls:
+              cert_file: /certs/server.crt
+              key_file: /certs/server.key
+            auth:
+              authenticator: k8s_auth
+      # For the pipeline of the gateway that forwards only the tenant header.
+      otlp/open:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:4327
+            include_metadata: true
+            tls:
+              cert_file: /certs/server.crt
+              key_file: /certs/server.key
+
+    processors:
+      # Each pipeline names its receiver, so that the check scripts know where data arrived.
+      resource/checked:
+        attributes:
+        - key: backend.receiver
+          action: upsert
+          value: checked
+        - key: backend.tenant_header
+          action: delete
+        - key: backend.tenant_header
+          action: insert
+          from_context: metadata.x-scope-orgid
+        # The sender that the backend found in the forwarded token.
+        - key: backend.subject
+          action: delete
+        - key: backend.subject
+          action: insert
+          from_context: auth.subject
+      resource/open:
+        attributes:
+        - key: backend.receiver
+          action: upsert
+          value: open
+        - key: backend.tenant_header
+          action: delete
+        - key: backend.tenant_header
+          action: insert
+          from_context: metadata.x-scope-orgid
+      # The digest is made in one step from the request header. Nothing holds the token itself.
+      transform/token_digest:
+        error_mode: propagate
+        trace_statements:
+        - context: resource
+          statements:
+          - delete_key(resource.attributes, "backend.token_sha256")
+          - set(resource.attributes["backend.token_sha256"], SHA256(otelcol.client.metadata["authorization"][0])) where otelcol.client.metadata["authorization"] != nil
+
+    exporters:
+      debug:
+        verbosity: detailed
+
+    service:
+      extensions: [k8s_auth]
+      telemetry:
+        logs:
+          # The check script counts the line that the extension writes for a rejected request.
+          # The collector samples equal log messages by default, so sampling is turned off.
+          sampling:
+            enabled: false
+      pipelines:
+        traces/checked:
+          receivers: [otlp/checked]
+          processors: [resource/checked, transform/token_digest]
+          exporters: [debug]
+        traces/open:
+          receivers: [otlp/open]
+          processors: [resource/open, transform/token_digest]
+          exporters: [debug]

@@ -1,0 +1,138 @@
+# Sends OTLP/HTTP requests to the gateway with a token that the check scripts hand to it. The pod
+# has no token of its own, so a request can only carry the token that a check script gave it.
+#
+# The image of the pods has the numeric user 1001, which runAsNonRoot needs on a cluster
+# that does not assign a user. On OpenShift the pods run with a user of the namespace range.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: curl-client
+spec:
+  automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+  - name: curl
+    image: registry.access.redhat.com/ubi9/python-311:latest
+    command: ["sleep", "3600"]
+    securityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities:
+        drop: ["ALL"]
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+      limits:
+        cpu: 200m
+        memory: 128Mi
+    volumeMounts:
+    - name: gateway-ca
+      mountPath: /certs
+    # The check scripts keep the request header and the answer of the gateway here.
+    - name: tmp
+      mountPath: /tmp
+  volumes:
+  - name: gateway-ca
+    configMap:
+      name: chainsaw-k8sauth-ca
+  - name: tmp
+    emptyDir: {}
+  restartPolicy: Never
+
+---
+# The service account token of this pod is used after the pod is deleted.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: token-holder
+spec:
+  terminationGracePeriodSeconds: 1
+  securityContext:
+    runAsNonRoot: true
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+  - name: sleep
+    image: registry.access.redhat.com/ubi9/python-311:latest
+    command: ["sleep", "3600"]
+    securityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities:
+        drop: ["ALL"]
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+      limits:
+        cpu: 200m
+        memory: 128Mi
+  restartPolicy: Never
+
+---
+# Four tokens of the same pod and service account that differ only in their audience: the default
+# token, a token for the gateway, a token for AWS STS as a pod gets it to exchange it for AWS
+# credentials, and a token for OpenShift's own STS credentials. The gateway must reject the last two.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: cloud-token-holder
+spec:
+  terminationGracePeriodSeconds: 1
+  securityContext:
+    runAsNonRoot: true
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+  - name: sleep
+    image: registry.access.redhat.com/ubi9/python-311:latest
+    command: ["sleep", "3600"]
+    securityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities:
+        drop: ["ALL"]
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+      limits:
+        cpu: 200m
+        memory: 128Mi
+    volumeMounts:
+    - name: gateway-token
+      mountPath: /var/run/secrets/gateway
+      readOnly: true
+    - name: aws-token
+      mountPath: /var/run/secrets/aws
+      readOnly: true
+    - name: openshift-token
+      mountPath: /var/run/secrets/openshift/serviceaccount
+      readOnly: true
+  volumes:
+  - name: gateway-token
+    projected:
+      sources:
+      - serviceAccountToken:
+          audience: chainsaw-k8sauth-gateway
+          expirationSeconds: 3600
+          path: token
+  - name: aws-token
+    projected:
+      sources:
+      - serviceAccountToken:
+          audience: sts.amazonaws.com
+          expirationSeconds: 3600
+          path: token
+  - name: openshift-token
+    projected:
+      sources:
+      - serviceAccountToken:
+          audience: openshift
+          expirationSeconds: 3600
+          path: token
+  restartPolicy: Never

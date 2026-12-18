@@ -1,0 +1,69 @@
+# One pod with one generator for each tenant, so that both tenants send at the same time: the
+# two containers start together and each sends traces for 20 seconds. Without batching in the
+# generator every span is a request of its own, so the requests of the two tenants reach the
+# gateway mixed. The generators also set the sender.* resource attributes, which the gateway
+# must replace.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: generate-traces
+spec:
+  template:
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: team-a
+        image: ghcr.io/open-telemetry/opentelemetry-collector-contrib/telemetrygen:v0.150.0
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+        resources:
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            cpu: 200m
+            memory: 128Mi
+        args:
+        - traces
+        - --otlp-endpoint=chainsaw-k8sauth-sender-a-collector:4317
+        - --otlp-insecure=true
+        - --duration=20s
+        - --rate=5
+        - --batch=false
+        - --service=k8sauth-fwd-team-a
+        - --otlp-attributes=sender.subject="spoofed"
+        - --otlp-attributes=sender.namespace="spoofed"
+        - --otlp-attributes=sender.service_account="spoofed"
+      - name: team-b
+        image: ghcr.io/open-telemetry/opentelemetry-collector-contrib/telemetrygen:v0.150.0
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+        resources:
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            cpu: 200m
+            memory: 128Mi
+        args:
+        - traces
+        - --otlp-endpoint=chainsaw-k8sauth-sender-b-collector:4317
+        - --otlp-insecure=true
+        - --duration=20s
+        - --rate=5
+        - --batch=false
+        - --service=k8sauth-fwd-team-b
+        - --otlp-attributes=sender.subject="spoofed"
+        - --otlp-attributes=sender.namespace="spoofed"
+        - --otlp-attributes=sender.service_account="spoofed"
+      restartPolicy: Never

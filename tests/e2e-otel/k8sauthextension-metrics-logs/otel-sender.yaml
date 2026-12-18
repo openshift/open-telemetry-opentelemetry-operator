@@ -1,0 +1,59 @@
+# A sender that presents the service account token of its own pod. It forwards the metrics and
+# the logs that it receives to the gateway over gRPC.
+apiVersion: opentelemetry.io/v1beta1
+kind: OpenTelemetryCollector
+metadata:
+  name: chainsaw-k8sauth-sender
+spec:
+  image: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.164.0
+  mode: deployment
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+  securityContext:
+    runAsNonRoot: true
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: ["ALL"]
+    seccompProfile:
+      type: RuntimeDefault
+  volumes:
+  - name: gateway-ca
+    configMap:
+      name: chainsaw-k8sauth-ca
+  volumeMounts:
+  - name: gateway-ca
+    mountPath: /certs
+  config:
+    extensions:
+      bearertokenauth:
+        filename: /var/run/secrets/kubernetes.io/serviceaccount/token
+
+    receivers:
+      otlp:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:4317
+
+    exporters:
+      otlp:
+        endpoint: chainsaw-k8sauth-gw-collector:4317
+        tls:
+          ca_file: /certs/ca.crt
+        auth:
+          authenticator: bearertokenauth
+
+    service:
+      extensions: [bearertokenauth]
+      pipelines:
+        metrics:
+          receivers: [otlp]
+          exporters: [otlp]
+        logs:
+          receivers: [otlp]
+          exporters: [otlp]

@@ -1,0 +1,45 @@
+# Sends the requests of the scripts: OTLP/HTTP to the gateway, and calls of the REST API of MLflow.
+# The pod has no token of its own, so a request can only carry the token that the script gave it. The script hands the
+# token to curl on standard input, so the pod keeps no token and needs no place to write to.
+#
+# The image has the numeric user 1001, which runAsNonRoot needs on a cluster that does not assign
+# a user. On OpenShift the pod runs with a user of the namespace range.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: curl-client
+spec:
+  automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+  - name: curl
+    image: registry.access.redhat.com/ubi9/python-311:latest
+    command: ["sleep", "3600"]
+    securityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities:
+        drop: ["ALL"]
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+      limits:
+        cpu: 200m
+        memory: 128Mi
+    volumeMounts:
+    - name: gateway-ca
+      mountPath: /certs
+    - name: mlflow-ca
+      mountPath: /mlflow-ca
+  volumes:
+  - name: gateway-ca
+    configMap:
+      name: chainsaw-k8sauth-ca
+  - name: mlflow-ca
+    configMap:
+      name: chainsaw-k8sauth-mlflow-service-ca
+  restartPolicy: Never

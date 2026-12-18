@@ -1,0 +1,46 @@
+# Runs with the service account of the team-a sender, so its token is allowed to write to team-a.
+# The check script uses it to send a request that carries the destination header twice, which a
+# collector exporter cannot do.
+#
+# The image has the numeric user 1001, which runAsNonRoot needs on a cluster that does not
+# assign a user. On OpenShift the pod runs with a user of the namespace range.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: curl-client
+  namespace: chainsaw-k8sauth-team-a
+spec:
+  serviceAccountName: chainsaw-k8sauth-sender-collector
+  securityContext:
+    runAsNonRoot: true
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+  - name: curl
+    image: registry.access.redhat.com/ubi9/python-311:latest
+    command: ["sleep", "3600"]
+    securityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities:
+        drop: ["ALL"]
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+      limits:
+        cpu: 200m
+        memory: 128Mi
+    volumeMounts:
+    - name: gateway-ca
+      mountPath: /certs
+    # The check script keeps the request header and the answer of the gateway here.
+    - name: tmp
+      mountPath: /tmp
+  volumes:
+  - name: gateway-ca
+    configMap:
+      name: chainsaw-k8sauth-ca
+  - name: tmp
+    emptyDir: {}
+  restartPolicy: Never

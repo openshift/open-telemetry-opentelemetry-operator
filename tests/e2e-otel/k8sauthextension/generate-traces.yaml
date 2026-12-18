@@ -1,0 +1,197 @@
+# The jobs for the accepted cases also set the sender.* resource attributes themselves. The gateway
+# must replace them with the identity that the k8s_auth extension verified, and keep
+# test.sender_set, which shows that resource attributes of the sender do reach the gateway.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: generate-traces-grpc
+spec:
+  template:
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: telemetrygen
+        image: ghcr.io/open-telemetry/opentelemetry-collector-contrib/telemetrygen:v0.150.0
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+        resources:
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            cpu: 200m
+            memory: 128Mi
+        args:
+        - traces
+        - --otlp-endpoint=chainsaw-k8sauth-sender-collector:4317
+        - --otlp-insecure=true
+        - --traces=5
+        - --service=k8sauth-grpc
+        - --otlp-attributes=sender.subject="spoofed"
+        - --otlp-attributes=sender.namespace="spoofed"
+        - --otlp-attributes=sender.service_account="spoofed"
+        - --otlp-attributes=test.sender_set="kept"
+      restartPolicy: Never
+
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: generate-traces-http
+spec:
+  template:
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: telemetrygen
+        image: ghcr.io/open-telemetry/opentelemetry-collector-contrib/telemetrygen:v0.150.0
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+        resources:
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            cpu: 200m
+            memory: 128Mi
+        args:
+        - traces
+        - --otlp-endpoint=chainsaw-k8sauth-sender-collector:4319
+        - --otlp-insecure=true
+        - --traces=5
+        - --service=k8sauth-http
+        - --otlp-attributes=sender.subject="spoofed"
+        - --otlp-attributes=sender.namespace="spoofed"
+        - --otlp-attributes=sender.service_account="spoofed"
+        - --otlp-attributes=test.sender_set="kept"
+      restartPolicy: Never
+
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: generate-traces-audience-grpc
+spec:
+  template:
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: telemetrygen
+        image: ghcr.io/open-telemetry/opentelemetry-collector-contrib/telemetrygen:v0.150.0
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+        resources:
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            cpu: 200m
+            memory: 128Mi
+        args:
+        - traces
+        - --otlp-endpoint=chainsaw-k8sauth-sender-collector:4321
+        - --otlp-insecure=true
+        - --traces=5
+        - --service=k8sauth-audience-grpc
+        - --otlp-attributes=sender.subject="spoofed"
+        - --otlp-attributes=sender.namespace="spoofed"
+        - --otlp-attributes=sender.service_account="spoofed"
+        - --otlp-attributes=test.sender_set="kept"
+      restartPolicy: Never
+
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: generate-traces-audience-http
+spec:
+  template:
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: telemetrygen
+        image: ghcr.io/open-telemetry/opentelemetry-collector-contrib/telemetrygen:v0.150.0
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+        resources:
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            cpu: 200m
+            memory: 128Mi
+        args:
+        - traces
+        - --otlp-endpoint=chainsaw-k8sauth-sender-collector:4323
+        - --otlp-insecure=true
+        - --traces=5
+        - --service=k8sauth-audience-http
+        - --otlp-attributes=sender.subject="spoofed"
+        - --otlp-attributes=sender.namespace="spoofed"
+        - --otlp-attributes=sender.service_account="spoofed"
+        - --otlp-attributes=test.sender_set="kept"
+      restartPolicy: Never
+
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: generate-traces-rejected
+spec:
+  template:
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: telemetrygen
+        image: ghcr.io/open-telemetry/opentelemetry-collector-contrib/telemetrygen:v0.150.0
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+        resources:
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            cpu: 200m
+            memory: 128Mi
+        args:
+        - traces
+        - --otlp-endpoint=chainsaw-k8sauth-sender-rejected-collector:4317
+        - --otlp-insecure=true
+        - --traces=5
+        - --service=k8sauth-rejected
+      restartPolicy: Never

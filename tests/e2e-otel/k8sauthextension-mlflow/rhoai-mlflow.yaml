@@ -1,0 +1,21 @@
+# The "minimal development or test deployment" of the RHOAI 3.5 docs (SQLite and a PVC).
+# Found 2026-12-08 on 3.5.4: the CR exactly as documented is rejected by the CRD validation
+# ("serveArtifacts must be enabled when artifactsDestination uses file-based storage"), although
+# the docs say artifact serving is not supported with file:// plus spec.storage.
+# serveArtifacts is set here only to pass the validation; artifacts are not used by this test.
+# Cluster scoped: there is one MLflow resource on the cluster, named mlflow.
+apiVersion: mlflow.opendatahub.io/v1
+kind: MLflow
+metadata:
+  name: mlflow
+  labels:
+    chainsaw-k8sauth-mlflow/created: "true"
+spec:
+  storage:
+    accessModes: [ReadWriteOnce]
+    resources:
+      requests:
+        storage: 10Gi
+  backendStoreUri: "sqlite:////mlflow/mlflow.db"
+  artifactsDestination: "file:///mlflow/artifacts"
+  serveArtifacts: true

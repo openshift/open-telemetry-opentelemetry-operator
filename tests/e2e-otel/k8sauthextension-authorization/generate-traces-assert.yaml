@@ -1,0 +1,61 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: generate-traces-own-grpc
+  namespace: chainsaw-k8sauth-team-a
+status:
+  succeeded: 1
+
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: generate-traces-own-http
+  namespace: chainsaw-k8sauth-team-a
+status:
+  succeeded: 1
+
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: generate-traces-denied
+  namespace: chainsaw-k8sauth-team-a
+status:
+  succeeded: 1
+
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: generate-traces-fixed
+  namespace: chainsaw-k8sauth-team-a
+status:
+  succeeded: 1
+
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: generate-traces-own
+  namespace: chainsaw-k8sauth-team-b
+status:
+  succeeded: 1
+
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: generate-traces-fixed
+  namespace: chainsaw-k8sauth-team-b
+status:
+  succeeded: 1
+
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: generate-traces-own
+  namespace: chainsaw-k8sauth-team-c
+status:
+  succeeded: 1

@@ -1,0 +1,81 @@
+# The jobs also set the sender.* resource attributes themselves. The gateway must replace them
+# with the identity that the k8s_auth extension verified, and keep test.sender_set, which shows
+# that resource attributes of the sender do reach the gateway.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: generate-metrics
+spec:
+  template:
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: telemetrygen
+        image: ghcr.io/open-telemetry/opentelemetry-collector-contrib/telemetrygen:v0.150.0
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+        resources:
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            cpu: 200m
+            memory: 128Mi
+        args:
+        - metrics
+        - --otlp-endpoint=chainsaw-k8sauth-sender-collector:4317
+        - --otlp-insecure=true
+        - --metrics=5
+        - --service=k8sauth-metrics
+        - --otlp-attributes=sender.subject="spoofed"
+        - --otlp-attributes=sender.namespace="spoofed"
+        - --otlp-attributes=sender.service_account="spoofed"
+        - --otlp-attributes=test.sender_set="kept"
+      restartPolicy: Never
+
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: generate-logs
+spec:
+  template:
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: telemetrygen
+        image: ghcr.io/open-telemetry/opentelemetry-collector-contrib/telemetrygen:v0.150.0
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+        resources:
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            cpu: 200m
+            memory: 128Mi
+        args:
+        - logs
+        - --otlp-endpoint=chainsaw-k8sauth-sender-collector:4317
+        - --otlp-insecure=true
+        - --logs=5
+        - --service=k8sauth-logs
+        - --otlp-attributes=sender.subject="spoofed"
+        - --otlp-attributes=sender.namespace="spoofed"
+        - --otlp-attributes=sender.service_account="spoofed"
+        - --otlp-attributes=test.sender_set="kept"
+      restartPolicy: Never

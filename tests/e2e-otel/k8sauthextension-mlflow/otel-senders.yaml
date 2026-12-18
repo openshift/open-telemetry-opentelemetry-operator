@@ -1,0 +1,241 @@
+# The gRPC senders. Each sender collector runs with the service account of a sender and presents
+# the token of its own pod to the gateway. Every pipeline stamps the resource attribute
+# test.case, which MLflow turns into a tag of the trace, so the check script can count the traces
+# of each case. The value carries the run ID from the ConfigMap chainsaw-k8sauth-mlflow-experiments
+# (key run-id), so that traces of an earlier run of this test on the same MLflow cannot match the
+# search of this run. No pipeline has a sending queue or retries, so each request that fails is
+# logged once by the sender.
+#
+# The editor of team-a, with three pipelines. Two go to the forwarding pipeline of the gateway:
+# one names the workspace and the experiment of team-a, the other those of team-b, which the
+# gateway must deny. The third goes to the fixed pipeline of the gateway without MLflow headers:
+# the gateway sets the workspace and the experiment of team-a.
+apiVersion: opentelemetry.io/v1beta1
+kind: OpenTelemetryCollector
+metadata:
+  name: chainsaw-k8sauth-mlflow-sender-a
+spec:
+  image: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.164.0
+  mode: deployment
+  serviceAccount: chainsaw-k8sauth-mlflow-editor-a
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+  securityContext:
+    runAsNonRoot: true
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: ["ALL"]
+    seccompProfile:
+      type: RuntimeDefault
+  env:
+  - name: TEAM_A_EXPERIMENT_ID
+    valueFrom:
+      configMapKeyRef:
+        name: chainsaw-k8sauth-mlflow-experiments
+        key: team-a
+  - name: TEAM_B_EXPERIMENT_ID
+    valueFrom:
+      configMapKeyRef:
+        name: chainsaw-k8sauth-mlflow-experiments
+        key: team-b
+  - name: RUN_ID
+    valueFrom:
+      configMapKeyRef:
+        name: chainsaw-k8sauth-mlflow-experiments
+        key: run-id
+  volumes:
+  - name: ca
+    configMap:
+      name: chainsaw-k8sauth-ca
+  volumeMounts:
+  - name: ca
+    mountPath: /ca
+  config:
+    extensions:
+      # With it, the operator gives the pod a readiness probe, so the assert of the Deployment
+      # waits until the receivers take requests.
+      health_check:
+        endpoint: 0.0.0.0:13133
+      bearertokenauth:
+        filename: /var/run/secrets/kubernetes.io/serviceaccount/token
+
+    receivers:
+      otlp/allowed:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:4317
+      otlp/other-workspace:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:4327
+      otlp/fixed:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:4337
+
+    processors:
+      resource/allowed:
+        attributes:
+        - key: test.case
+          value: grpc-allowed-${env:RUN_ID}
+          action: upsert
+      resource/other-workspace:
+        attributes:
+        - key: test.case
+          value: grpc-other-workspace-${env:RUN_ID}
+          action: upsert
+      resource/fixed:
+        attributes:
+        - key: test.case
+          value: grpc-fixed-${env:RUN_ID}
+          action: upsert
+
+    exporters:
+      otlp/allowed:
+        endpoint: chainsaw-k8sauth-gw-collector:4327
+        tls:
+          ca_file: /ca/ca.crt
+        auth:
+          authenticator: bearertokenauth
+        headers:
+          X-MLFLOW-WORKSPACE: chainsaw-k8sauth-mlflow-team-a
+          x-mlflow-experiment-id: ${env:TEAM_A_EXPERIMENT_ID}
+        sending_queue:
+          enabled: false
+        retry_on_failure:
+          enabled: false
+      otlp/other-workspace:
+        endpoint: chainsaw-k8sauth-gw-collector:4327
+        tls:
+          ca_file: /ca/ca.crt
+        auth:
+          authenticator: bearertokenauth
+        headers:
+          X-MLFLOW-WORKSPACE: chainsaw-k8sauth-mlflow-team-b
+          x-mlflow-experiment-id: ${env:TEAM_B_EXPERIMENT_ID}
+        sending_queue:
+          enabled: false
+        retry_on_failure:
+          enabled: false
+      # No MLflow headers: the fixed pipeline of the gateway sets them.
+      otlp/fixed:
+        endpoint: chainsaw-k8sauth-gw-collector:4317
+        tls:
+          ca_file: /ca/ca.crt
+        auth:
+          authenticator: bearertokenauth
+        sending_queue:
+          enabled: false
+        retry_on_failure:
+          enabled: false
+
+    service:
+      extensions: [health_check, bearertokenauth]
+      telemetry:
+        logs:
+          sampling:
+            enabled: false
+      pipelines:
+        traces/allowed:
+          receivers: [otlp/allowed]
+          processors: [resource/allowed]
+          exporters: [otlp/allowed]
+        traces/other-workspace:
+          receivers: [otlp/other-workspace]
+          processors: [resource/other-workspace]
+          exporters: [otlp/other-workspace]
+        traces/fixed:
+          receivers: [otlp/fixed]
+          processors: [resource/fixed]
+          exporters: [otlp/fixed]
+
+---
+# A sender without a RoleBinding, to the fixed pipeline of the gateway. The gateway accepts its
+# token, and MLflow denies it.
+apiVersion: opentelemetry.io/v1beta1
+kind: OpenTelemetryCollector
+metadata:
+  name: chainsaw-k8sauth-mlflow-sender-nobind
+spec:
+  image: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.164.0
+  mode: deployment
+  serviceAccount: chainsaw-k8sauth-mlflow-nobind
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+  securityContext:
+    runAsNonRoot: true
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: ["ALL"]
+    seccompProfile:
+      type: RuntimeDefault
+  env:
+  - name: RUN_ID
+    valueFrom:
+      configMapKeyRef:
+        name: chainsaw-k8sauth-mlflow-experiments
+        key: run-id
+  volumes:
+  - name: ca
+    configMap:
+      name: chainsaw-k8sauth-ca
+  volumeMounts:
+  - name: ca
+    mountPath: /ca
+  config:
+    extensions:
+      # With it, the operator gives the pod a readiness probe, so the assert of the Deployment
+      # waits until the receivers take requests.
+      health_check:
+        endpoint: 0.0.0.0:13133
+      bearertokenauth:
+        filename: /var/run/secrets/kubernetes.io/serviceaccount/token
+
+    receivers:
+      otlp:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:4317
+
+    processors:
+      resource:
+        attributes:
+        - key: test.case
+          value: grpc-nobind-${env:RUN_ID}
+          action: upsert
+
+    exporters:
+      otlp:
+        endpoint: chainsaw-k8sauth-gw-collector:4317
+        tls:
+          ca_file: /ca/ca.crt
+        auth:
+          authenticator: bearertokenauth
+        sending_queue:
+          enabled: false
+        retry_on_failure:
+          enabled: false
+
+    service:
+      extensions: [health_check, bearertokenauth]
+      telemetry:
+        logs:
+          sampling:
+            enabled: false
+      pipelines:
+        traces:
+          receivers: [otlp]
+          processors: [resource]
+          exporters: [otlp]

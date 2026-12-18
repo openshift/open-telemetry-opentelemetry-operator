@@ -1,0 +1,53 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: k8sauthextension-metrics-logs
+spec:
+  # A static namespace: the RBAC subjects, the access check and the certificate names contain it.
+  namespace: chainsaw-k8sauth-metrics-logs
+  steps:
+  - name: Create the RBAC that allows the sender collector to use the gateway
+    try:
+    - apply:
+        file: rbac.yaml
+  - name: Generate the certificates of the gateway collector
+    try:
+    - script:
+        timeout: 2m
+        content: ./generate_certs.sh
+  - name: Create the gateway collector with the k8s_auth extension in front of a metrics and a logs pipeline
+    try:
+    - apply:
+        file: otel-gateway.yaml
+    - assert:
+        file: otel-gateway-assert.yaml
+  - name: Create the sender collector with the bearertokenauth extension in the OTLP exporter
+    try:
+    - apply:
+        file: otel-sender.yaml
+    - assert:
+        file: otel-sender-assert.yaml
+  - name: Generate metrics and logs to ingest in the sender collector
+    try:
+    # create and not apply: jobs that a stopped earlier run left behind must fail the test,
+    # because they would be complete already without sending anything.
+    - create:
+        file: generate-telemetry.yaml
+    - assert:
+        file: generate-telemetry-assert.yaml
+  - name: Check the accepted metrics and logs and their identity attributes in the gateway collector
+    try:
+    - script:
+        timeout: 5m
+        content: ./check_accepted.sh
+  - name: Create the pod for the requests that are sent without a sender collector
+    try:
+    - apply:
+        file: curl-client.yaml
+    - assert:
+        file: curl-client-assert.yaml
+  - name: Check that the gateway collector counts and logs the rejected requests without a token in its log
+    try:
+    - script:
+        timeout: 5m
+        content: ./check_rejections.sh

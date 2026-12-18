@@ -1,0 +1,115 @@
+# Two tenant namespaces. They are only destinations: the gateway checks whether a sender may
+# write to the one that it names, before it forwards the tenant header. The senders run in the
+# namespace of the test, so the name of a tenant is never the namespace of a sender, and the
+# backend can only have it from the header.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: chainsaw-k8sauth-fwd-team-a
+
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: chainsaw-k8sauth-fwd-team-b
+
+---
+# The gateway and the backend both verify tokens (TokenReview) and check access
+# (SubjectAccessReview), so both service accounts need the permission to create these reviews.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: chainsaw-k8sauth-fwd-auth-delegator
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: system:auth-delegator
+subjects:
+- kind: ServiceAccount
+  name: chainsaw-k8sauth-gw-collector
+  namespace: chainsaw-k8sauth-fwd
+- kind: ServiceAccount
+  name: chainsaw-k8sauth-backend-collector
+  namespace: chainsaw-k8sauth-fwd
+
+---
+# The access checks ask Kubernetes RBAC whether the sender may create "traces" of the API group
+# telemetry.opentelemetry.io in a namespace. No such resource has to exist: RBAC only compares
+# the names.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: chainsaw-k8sauth-fwd-traces-writer
+rules:
+- apiGroups: ["telemetry.opentelemetry.io"]
+  resources: ["traces"]
+  verbs: ["create"]
+
+---
+# The check of the gateway: the sender of each tenant may write to the namespace of that tenant.
+# The RoleBindings are created before the senders, so that the gateway never keeps a denied
+# answer for them.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: chainsaw-k8sauth-fwd-traces-writer
+  namespace: chainsaw-k8sauth-fwd-team-a
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: chainsaw-k8sauth-fwd-traces-writer
+subjects:
+- kind: ServiceAccount
+  name: chainsaw-k8sauth-sender-a-collector
+  namespace: chainsaw-k8sauth-fwd
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: chainsaw-k8sauth-fwd-traces-writer
+  namespace: chainsaw-k8sauth-fwd-team-b
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: chainsaw-k8sauth-fwd-traces-writer
+subjects:
+- kind: ServiceAccount
+  name: chainsaw-k8sauth-sender-b-collector
+  namespace: chainsaw-k8sauth-fwd
+
+---
+# The check of the backend, which it makes with the token that the gateway forwards: only this
+# service account may write to the backend.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: chainsaw-k8sauth-fwd-traces-writer
+  namespace: chainsaw-k8sauth-fwd
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: chainsaw-k8sauth-fwd-traces-writer
+subjects:
+- kind: ServiceAccount
+  name: chainsaw-k8sauth-backend-allowed
+  namespace: chainsaw-k8sauth-fwd
+
+---
+# The two senders of the token passthrough cases. No pod runs with these service accounts: the
+# check script asks the API server for a token of each.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: chainsaw-k8sauth-backend-allowed
+  namespace: chainsaw-k8sauth-fwd
+automountServiceAccountToken: false
+
+---
+# The gateway accepts the token of this service account, and the backend denies it.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: chainsaw-k8sauth-backend-denied
+  namespace: chainsaw-k8sauth-fwd
+automountServiceAccountToken: false

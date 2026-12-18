@@ -1,0 +1,10 @@
+# OpenShift's service CA injects the certificate authority bundle that signs the server
+# certificate of RHOAI's MLflow Service into this ConfigMap, under the key service-ca.crt. It
+# must exist, with that key, before any pod mounts it: curl-client.yaml and otel-gateway.yaml,
+# which run after the RHOAI step.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: chainsaw-k8sauth-mlflow-service-ca
+  annotations:
+    service.beta.openshift.io/inject-cabundle: "true"

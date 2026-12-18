@@ -1,0 +1,236 @@
+# A sender that presents a service account token of its own pod. The receivers decide where the
+# traces go: with the default token to the receivers of the gateway that accept it, over gRPC and
+# over HTTP, or with a token for the audience of the gateway to the receivers that ask for it.
+apiVersion: opentelemetry.io/v1beta1
+kind: OpenTelemetryCollector
+metadata:
+  name: chainsaw-k8sauth-sender
+spec:
+  image: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.164.0
+  mode: deployment
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+  securityContext:
+    runAsNonRoot: true
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: ["ALL"]
+    seccompProfile:
+      type: RuntimeDefault
+  volumes:
+  - name: gateway-ca
+    configMap:
+      name: chainsaw-k8sauth-ca
+  # A second token of the same service account, issued for the audience that the
+  # k8s_auth/audience extension of the gateway asks for.
+  - name: audience-token
+    projected:
+      sources:
+      - serviceAccountToken:
+          audience: chainsaw-k8sauth-gateway
+          expirationSeconds: 3600
+          path: token
+  volumeMounts:
+  - name: gateway-ca
+    mountPath: /certs
+  - name: audience-token
+    mountPath: /var/run/secrets/audience-token
+  config:
+    extensions:
+      bearertokenauth:
+        filename: /var/run/secrets/kubernetes.io/serviceaccount/token
+      bearertokenauth/audience:
+        filename: /var/run/secrets/audience-token/token
+
+    receivers:
+      otlp/to-grpc:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:4317
+      otlp/to-http:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:4319
+      otlp/to-audience-grpc:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:4321
+      otlp/to-audience-http:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:4323
+
+    exporters:
+      otlp:
+        endpoint: chainsaw-k8sauth-gw-collector:4317
+        tls:
+          ca_file: /certs/ca.crt
+        auth:
+          authenticator: bearertokenauth
+      otlphttp:
+        endpoint: https://chainsaw-k8sauth-gw-collector:4318
+        tls:
+          ca_file: /certs/ca.crt
+        auth:
+          authenticator: bearertokenauth
+      otlp/audience:
+        endpoint: chainsaw-k8sauth-gw-collector:4327
+        tls:
+          ca_file: /certs/ca.crt
+        auth:
+          authenticator: bearertokenauth/audience
+      otlphttp/audience:
+        endpoint: https://chainsaw-k8sauth-gw-collector:4328
+        tls:
+          ca_file: /certs/ca.crt
+        auth:
+          authenticator: bearertokenauth/audience
+
+    service:
+      extensions: [bearertokenauth, bearertokenauth/audience]
+      pipelines:
+        traces/grpc:
+          receivers: [otlp/to-grpc]
+          exporters: [otlp]
+        traces/http:
+          receivers: [otlp/to-http]
+          exporters: [otlphttp]
+        traces/audience-grpc:
+          receivers: [otlp/to-audience-grpc]
+          exporters: [otlp/audience]
+        traces/audience-http:
+          receivers: [otlp/to-audience-http]
+          exporters: [otlphttp/audience]
+
+---
+# A sender whose exporters must all be rejected by the gateway: no token, a token that is no
+# Kubernetes token, the default token on the receivers that ask for another audience, and a
+# token for another audience on the receivers that accept the default one.
+apiVersion: opentelemetry.io/v1beta1
+kind: OpenTelemetryCollector
+metadata:
+  name: chainsaw-k8sauth-sender-rejected
+spec:
+  image: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.164.0
+  mode: deployment
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+  securityContext:
+    runAsNonRoot: true
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: ["ALL"]
+    seccompProfile:
+      type: RuntimeDefault
+  volumes:
+  - name: gateway-ca
+    configMap:
+      name: chainsaw-k8sauth-ca
+  - name: audience-token
+    projected:
+      sources:
+      - serviceAccountToken:
+          audience: chainsaw-k8sauth-gateway
+          expirationSeconds: 3600
+          path: token
+  volumeMounts:
+  - name: gateway-ca
+    mountPath: /certs
+  - name: audience-token
+    mountPath: /var/run/secrets/audience-token
+  config:
+    extensions:
+      bearertokenauth:
+        filename: /var/run/secrets/kubernetes.io/serviceaccount/token
+      bearertokenauth/audience:
+        filename: /var/run/secrets/audience-token/token
+      bearertokenauth/malformed:
+        token: not-a-kubernetes-token
+
+    receivers:
+      otlp:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:4317
+
+    exporters:
+      otlp/no-token:
+        endpoint: chainsaw-k8sauth-gw-collector:4317
+        tls:
+          ca_file: /certs/ca.crt
+      otlphttp/no-token:
+        endpoint: https://chainsaw-k8sauth-gw-collector:4318
+        tls:
+          ca_file: /certs/ca.crt
+      otlp/malformed-token:
+        endpoint: chainsaw-k8sauth-gw-collector:4317
+        tls:
+          ca_file: /certs/ca.crt
+        auth:
+          authenticator: bearertokenauth/malformed
+      otlphttp/malformed-token:
+        endpoint: https://chainsaw-k8sauth-gw-collector:4318
+        tls:
+          ca_file: /certs/ca.crt
+        auth:
+          authenticator: bearertokenauth/malformed
+      # The default token on the receivers that ask for the audience of the gateway.
+      otlp/default-token-on-audience:
+        endpoint: chainsaw-k8sauth-gw-collector:4327
+        tls:
+          ca_file: /certs/ca.crt
+        auth:
+          authenticator: bearertokenauth
+      otlphttp/default-token-on-audience:
+        endpoint: https://chainsaw-k8sauth-gw-collector:4328
+        tls:
+          ca_file: /certs/ca.crt
+        auth:
+          authenticator: bearertokenauth
+      # The token for the audience of the gateway on the receivers that accept the default one.
+      otlp/audience-token-on-default:
+        endpoint: chainsaw-k8sauth-gw-collector:4317
+        tls:
+          ca_file: /certs/ca.crt
+        auth:
+          authenticator: bearertokenauth/audience
+      otlphttp/audience-token-on-default:
+        endpoint: https://chainsaw-k8sauth-gw-collector:4318
+        tls:
+          ca_file: /certs/ca.crt
+        auth:
+          authenticator: bearertokenauth/audience
+
+    service:
+      extensions: [bearertokenauth, bearertokenauth/audience, bearertokenauth/malformed]
+      telemetry:
+        logs:
+          # The check script needs the error line of every exporter. The collector samples equal
+          # log messages by default (the first 10 in 10 seconds), which eight exporters with
+          # retries could reach.
+          sampling:
+            enabled: false
+      pipelines:
+        traces:
+          receivers: [otlp]
+          exporters:
+          - otlp/no-token
+          - otlphttp/no-token
+          - otlp/malformed-token
+          - otlphttp/malformed-token
+          - otlp/default-token-on-audience
+          - otlphttp/default-token-on-audience
+          - otlp/audience-token-on-default
+          - otlphttp/audience-token-on-default

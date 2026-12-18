@@ -1,0 +1,129 @@
+# The extension asks the Kubernetes API server about every token (TokenReview), so the service
+# account of the gateway collector needs the permission to create token reviews.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: chainsaw-k8sauth-auth-delegator
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: system:auth-delegator
+subjects:
+- kind: ServiceAccount
+  name: chainsaw-k8sauth-gw-collector
+  namespace: chainsaw-k8sauth
+
+---
+apiVersion: opentelemetry.io/v1beta1
+kind: OpenTelemetryCollector
+metadata:
+  name: chainsaw-k8sauth-gw
+spec:
+  # The k8s_auth extension is not in the upstream contrib image. This is a test build of
+  # https://github.com/openshift/redhat-opentelemetry-collector/pull/381; replace it with the
+  # product image once that has the extension.
+  # The image is pinned by digest, so that a tag that moves cannot change what the test runs.
+  # The digest decides which image runs and the tag is only a name for the reader, so change
+  # both together.
+  image: quay.io/rhn_support_ikanse/opentelemetry-collector:k8sauth-637704a@sha256:179ed52c672b8e5a925731a1d235d53cf88dd9a67483ebc1ad309bc1600d2671
+  mode: deployment
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+  securityContext:
+    runAsNonRoot: true
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: ["ALL"]
+    seccompProfile:
+      type: RuntimeDefault
+  volumes:
+  - name: server-cert
+    secret:
+      secretName: chainsaw-k8sauth-server-cert
+  volumeMounts:
+  - name: server-cert
+    mountPath: /certs
+    readOnly: true
+  config:
+    extensions:
+      # Accepts the default token of a pod. The short cache time keeps the deleted pod case fast.
+      k8s_auth:
+        cache:
+          ttl: 10s
+          failure_ttl: 2s
+      # Accepts only tokens that were issued for this audience.
+      k8s_auth/audience:
+        audiences:
+        - chainsaw-k8sauth-gateway
+
+    receivers:
+      otlp:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:4317
+            tls:
+              cert_file: /certs/server.crt
+              key_file: /certs/server.key
+            auth:
+              authenticator: k8s_auth
+          http:
+            endpoint: 0.0.0.0:4318
+            tls:
+              cert_file: /certs/server.crt
+              key_file: /certs/server.key
+            auth:
+              authenticator: k8s_auth
+      otlp/audience:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:4327
+            tls:
+              cert_file: /certs/server.crt
+              key_file: /certs/server.key
+            auth:
+              authenticator: k8s_auth/audience
+          http:
+            endpoint: 0.0.0.0:4328
+            tls:
+              cert_file: /certs/server.crt
+              key_file: /certs/server.key
+            auth:
+              authenticator: k8s_auth/audience
+
+    processors:
+      # Removes what the sender set, then stamps the identity that the extension verified.
+      resource/identity:
+        attributes:
+        - key: sender.subject
+          action: delete
+        - key: sender.namespace
+          action: delete
+        - key: sender.service_account
+          action: delete
+        - key: sender.subject
+          action: insert
+          from_context: auth.subject
+        - key: sender.namespace
+          action: insert
+          from_context: auth.k8s.namespace.name
+        - key: sender.service_account
+          action: insert
+          from_context: auth.k8s.serviceaccount.name
+
+    exporters:
+      debug:
+        verbosity: detailed
+
+    service:
+      extensions: [k8s_auth, k8s_auth/audience]
+      pipelines:
+        traces:
+          receivers: [otlp, otlp/audience]
+          processors: [resource/identity]
+          exporters: [debug]
