@@ -1,0 +1,173 @@
+apiVersion: opentelemetry.io/v1beta1
+kind: OpenTelemetryCollector
+metadata:
+  name: chainsaw-k8sauth-gw
+spec:
+  # The k8s_auth extension is not in the upstream contrib image. This is a test build of
+  # https://github.com/openshift/redhat-opentelemetry-collector/pull/381; replace it with the
+  # product image once that has the extension.
+  # The image is pinned by digest, so that a tag that moves cannot change what the test runs.
+  # The digest decides which image runs and the tag is only a name for the reader, so change
+  # both together.
+  image: quay.io/rhn_support_ikanse/opentelemetry-collector:k8sauth-637704a@sha256:179ed52c672b8e5a925731a1d235d53cf88dd9a67483ebc1ad309bc1600d2671
+  mode: deployment
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+  securityContext:
+    runAsNonRoot: true
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: ["ALL"]
+    seccompProfile:
+      type: RuntimeDefault
+  volumes:
+  - name: server-cert
+    secret:
+      secretName: chainsaw-k8sauth-server-cert
+  - name: backend-ca
+    configMap:
+      name: chainsaw-k8sauth-ca
+  volumeMounts:
+  - name: server-cert
+    mountPath: /certs
+    readOnly: true
+  - name: backend-ca
+    mountPath: /backend-ca
+    readOnly: true
+  config:
+    extensions:
+      # Token passthrough: the gateway verifies the token, and the backend makes its own access
+      # check with the same token.
+      k8s_auth/passthrough: {}
+      # Dynamic topology: the sender names the tenant in the x-tenant header, and Kubernetes
+      # RBAC decides whether it may write there.
+      k8s_auth/tenant:
+        authorization:
+          resource_attributes:
+            group: telemetry.opentelemetry.io
+            resource: traces
+            verb: create
+            namespace_from_header: x-tenant
+      # A fixed tenant header, and the token of the sender for a backend that checks it itself.
+      headers_setter/passthrough:
+        headers:
+        - action: upsert
+          key: X-Scope-OrgID
+          value: chainsaw-k8sauth-fixed-tenant
+        - action: upsert
+          key: Authorization
+          from_context: authorization
+      # Forwards the header that the extension checked, so one pipeline serves every tenant.
+      headers_setter/tenant:
+        headers:
+        - action: upsert
+          key: X-Scope-OrgID
+          from_context: x-tenant
+
+    receivers:
+      # include_metadata keeps the request headers for the headers setter extensions.
+      otlp/passthrough:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:4317
+            include_metadata: true
+            tls:
+              cert_file: /certs/server.crt
+              key_file: /certs/server.key
+            auth:
+              authenticator: k8s_auth/passthrough
+          http:
+            endpoint: 0.0.0.0:4318
+            include_metadata: true
+            tls:
+              cert_file: /certs/server.crt
+              key_file: /certs/server.key
+            auth:
+              authenticator: k8s_auth/passthrough
+      otlp/tenant:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:4327
+            include_metadata: true
+            tls:
+              cert_file: /certs/server.crt
+              key_file: /certs/server.key
+            auth:
+              authenticator: k8s_auth/tenant
+          http:
+            endpoint: 0.0.0.0:4328
+            include_metadata: true
+            tls:
+              cert_file: /certs/server.crt
+              key_file: /certs/server.key
+            auth:
+              authenticator: k8s_auth/tenant
+
+    processors:
+      # Removes what the sender set, then stamps the identity that the extension verified. It
+      # runs before the batch processor: after it the identity of the sender is gone.
+      resource/identity:
+        attributes:
+        - key: sender.subject
+          action: delete
+        - key: sender.namespace
+          action: delete
+        - key: sender.service_account
+          action: delete
+        - key: sender.subject
+          action: insert
+          from_context: auth.subject
+        - key: sender.namespace
+          action: insert
+          from_context: auth.k8s.namespace.name
+        - key: sender.service_account
+          action: insert
+          from_context: auth.k8s.serviceaccount.name
+      # One batch for each value of the checked header, so that the telemetry of two tenants is
+      # never in one request to the backend. Without metadata_keys the header is lost here.
+      batch/tenant:
+        timeout: 1s
+        metadata_keys: [x-tenant]
+
+    exporters:
+      # A synchronous pipeline: no batch processor and no sending queue, so the answer of the
+      # backend goes back to the sender. TLS, because the request carries the token.
+      otlp/passthrough:
+        endpoint: chainsaw-k8sauth-backend-collector:4317
+        tls:
+          ca_file: /backend-ca/ca.crt
+        auth:
+          authenticator: headers_setter/passthrough
+        sending_queue:
+          enabled: false
+      otlp/tenant:
+        endpoint: chainsaw-k8sauth-backend-collector:4327
+        tls:
+          ca_file: /backend-ca/ca.crt
+        auth:
+          authenticator: headers_setter/tenant
+
+    service:
+      extensions: [k8s_auth/passthrough, k8s_auth/tenant, headers_setter/passthrough, headers_setter/tenant]
+      telemetry:
+        logs:
+          # The check script counts the line that the exporter writes when the backend rejects
+          # a request. The collector samples equal log messages by default, so sampling is
+          # turned off.
+          sampling:
+            enabled: false
+      pipelines:
+        traces/passthrough:
+          receivers: [otlp/passthrough]
+          processors: [resource/identity]
+          exporters: [otlp/passthrough]
+        traces/tenant:
+          receivers: [otlp/tenant]
+          processors: [resource/identity, batch/tenant]
+          exporters: [otlp/tenant]

@@ -1,0 +1,316 @@
+# The senders run in the tenant namespaces and present the service account token of their pod.
+# Each exporter names its destination namespace in the x-tenant header.
+apiVersion: opentelemetry.io/v1beta1
+kind: OpenTelemetryCollector
+metadata:
+  name: chainsaw-k8sauth-sender
+  namespace: chainsaw-k8sauth-team-a
+spec:
+  image: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.164.0
+  mode: deployment
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+  securityContext:
+    runAsNonRoot: true
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: ["ALL"]
+    seccompProfile:
+      type: RuntimeDefault
+  volumes:
+  - name: gateway-ca
+    configMap:
+      name: chainsaw-k8sauth-ca
+  volumeMounts:
+  - name: gateway-ca
+    mountPath: /certs
+  config:
+    extensions:
+      bearertokenauth:
+        filename: /var/run/secrets/kubernetes.io/serviceaccount/token
+
+    receivers:
+      # Traces for the own namespace that leave over gRPC.
+      otlp/own-grpc:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:4317
+      # Traces for the own namespace that leave over HTTP.
+      otlp/own-http:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:4319
+      # Traces that every exporter of the denied pipeline must fail to deliver.
+      otlp/denied:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:4321
+      # Traces for the receivers of the gateway with the fixed access check.
+      otlp/fixed:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:4323
+
+    exporters:
+      otlp/own:
+        endpoint: chainsaw-k8sauth-gw-collector.chainsaw-k8sauth-authz.svc:4317
+        headers:
+          x-tenant: chainsaw-k8sauth-team-a
+        tls:
+          ca_file: /certs/ca.crt
+        auth:
+          authenticator: bearertokenauth
+      otlphttp/own:
+        endpoint: https://chainsaw-k8sauth-gw-collector.chainsaw-k8sauth-authz.svc:4318
+        headers:
+          x-tenant: chainsaw-k8sauth-team-a
+        tls:
+          ca_file: /certs/ca.crt
+        auth:
+          authenticator: bearertokenauth
+      # The namespace of another tenant.
+      otlp/other-tenant:
+        endpoint: chainsaw-k8sauth-gw-collector.chainsaw-k8sauth-authz.svc:4317
+        headers:
+          x-tenant: chainsaw-k8sauth-team-b
+        tls:
+          ca_file: /certs/ca.crt
+        auth:
+          authenticator: bearertokenauth
+      otlphttp/other-tenant:
+        endpoint: https://chainsaw-k8sauth-gw-collector.chainsaw-k8sauth-authz.svc:4318
+        headers:
+          x-tenant: chainsaw-k8sauth-team-b
+        tls:
+          ca_file: /certs/ca.crt
+        auth:
+          authenticator: bearertokenauth
+      # No destination header.
+      otlp/no-header:
+        endpoint: chainsaw-k8sauth-gw-collector.chainsaw-k8sauth-authz.svc:4317
+        tls:
+          ca_file: /certs/ca.crt
+        auth:
+          authenticator: bearertokenauth
+      otlphttp/no-header:
+        endpoint: https://chainsaw-k8sauth-gw-collector.chainsaw-k8sauth-authz.svc:4318
+        tls:
+          ca_file: /certs/ca.crt
+        auth:
+          authenticator: bearertokenauth
+      # Two destinations joined in one header value, as a proxy does with a repeated header.
+      otlp/joined-header:
+        endpoint: chainsaw-k8sauth-gw-collector.chainsaw-k8sauth-authz.svc:4317
+        headers:
+          x-tenant: "chainsaw-k8sauth-team-a,chainsaw-k8sauth-team-b"
+        tls:
+          ca_file: /certs/ca.crt
+        auth:
+          authenticator: bearertokenauth
+      otlphttp/joined-header:
+        endpoint: https://chainsaw-k8sauth-gw-collector.chainsaw-k8sauth-authz.svc:4318
+        headers:
+          x-tenant: "chainsaw-k8sauth-team-a,chainsaw-k8sauth-team-b"
+        tls:
+          ca_file: /certs/ca.crt
+        auth:
+          authenticator: bearertokenauth
+      # The receivers with the fixed access check, which team-a may use.
+      otlp/fixed:
+        endpoint: chainsaw-k8sauth-gw-collector.chainsaw-k8sauth-authz.svc:4327
+        tls:
+          ca_file: /certs/ca.crt
+        auth:
+          authenticator: bearertokenauth
+      otlphttp/fixed:
+        endpoint: https://chainsaw-k8sauth-gw-collector.chainsaw-k8sauth-authz.svc:4328
+        tls:
+          ca_file: /certs/ca.crt
+        auth:
+          authenticator: bearertokenauth
+
+    service:
+      extensions: [bearertokenauth]
+      telemetry:
+        logs:
+          # The check script needs the error line of every exporter. The collector samples
+          # equal log messages by default (the first 10 in 10 seconds).
+          sampling:
+            enabled: false
+      pipelines:
+        traces/own-grpc:
+          receivers: [otlp/own-grpc]
+          exporters: [otlp/own]
+        traces/own-http:
+          receivers: [otlp/own-http]
+          exporters: [otlphttp/own]
+        traces/denied:
+          receivers: [otlp/denied]
+          exporters:
+          - otlp/other-tenant
+          - otlphttp/other-tenant
+          - otlp/no-header
+          - otlphttp/no-header
+          - otlp/joined-header
+          - otlphttp/joined-header
+        traces/fixed:
+          receivers: [otlp/fixed]
+          exporters: [otlp/fixed, otlphttp/fixed]
+
+---
+apiVersion: opentelemetry.io/v1beta1
+kind: OpenTelemetryCollector
+metadata:
+  name: chainsaw-k8sauth-sender
+  namespace: chainsaw-k8sauth-team-b
+spec:
+  image: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.164.0
+  mode: deployment
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+  securityContext:
+    runAsNonRoot: true
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: ["ALL"]
+    seccompProfile:
+      type: RuntimeDefault
+  volumes:
+  - name: gateway-ca
+    configMap:
+      name: chainsaw-k8sauth-ca
+  volumeMounts:
+  - name: gateway-ca
+    mountPath: /certs
+  config:
+    extensions:
+      bearertokenauth:
+        filename: /var/run/secrets/kubernetes.io/serviceaccount/token
+
+    receivers:
+      otlp/own:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:4317
+      # Traces for the receivers of the gateway with the fixed access check.
+      otlp/fixed:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:4323
+
+    exporters:
+      otlp/own:
+        endpoint: chainsaw-k8sauth-gw-collector.chainsaw-k8sauth-authz.svc:4317
+        headers:
+          x-tenant: chainsaw-k8sauth-team-b
+        tls:
+          ca_file: /certs/ca.crt
+        auth:
+          authenticator: bearertokenauth
+      # The receivers with the fixed access check, which team-b may not use.
+      otlp/fixed:
+        endpoint: chainsaw-k8sauth-gw-collector.chainsaw-k8sauth-authz.svc:4327
+        tls:
+          ca_file: /certs/ca.crt
+        auth:
+          authenticator: bearertokenauth
+      otlphttp/fixed:
+        endpoint: https://chainsaw-k8sauth-gw-collector.chainsaw-k8sauth-authz.svc:4328
+        tls:
+          ca_file: /certs/ca.crt
+        auth:
+          authenticator: bearertokenauth
+
+    service:
+      extensions: [bearertokenauth]
+      telemetry:
+        logs:
+          # The check script needs the error line of every exporter. The collector samples
+          # equal log messages by default (the first 10 in 10 seconds).
+          sampling:
+            enabled: false
+      pipelines:
+        traces/own:
+          receivers: [otlp/own]
+          exporters: [otlp/own]
+        traces/fixed:
+          receivers: [otlp/fixed]
+          exporters: [otlp/fixed, otlphttp/fixed]
+
+---
+# team-c is allowed by RBAC but the gateway has no pipeline for it.
+apiVersion: opentelemetry.io/v1beta1
+kind: OpenTelemetryCollector
+metadata:
+  name: chainsaw-k8sauth-sender
+  namespace: chainsaw-k8sauth-team-c
+spec:
+  image: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib:0.164.0
+  mode: deployment
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+  securityContext:
+    runAsNonRoot: true
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: ["ALL"]
+    seccompProfile:
+      type: RuntimeDefault
+  volumes:
+  - name: gateway-ca
+    configMap:
+      name: chainsaw-k8sauth-ca
+  volumeMounts:
+  - name: gateway-ca
+    mountPath: /certs
+  config:
+    extensions:
+      bearertokenauth:
+        filename: /var/run/secrets/kubernetes.io/serviceaccount/token
+
+    receivers:
+      otlp/own:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:4317
+
+    exporters:
+      otlp/own:
+        endpoint: chainsaw-k8sauth-gw-collector.chainsaw-k8sauth-authz.svc:4317
+        headers:
+          x-tenant: chainsaw-k8sauth-team-c
+        tls:
+          ca_file: /certs/ca.crt
+        auth:
+          authenticator: bearertokenauth
+
+    service:
+      extensions: [bearertokenauth]
+      telemetry:
+        logs:
+          # The check script needs the error line of every exporter. The collector samples
+          # equal log messages by default (the first 10 in 10 seconds).
+          sampling:
+            enabled: false
+      pipelines:
+        traces/own:
+          receivers: [otlp/own]
+          exporters: [otlp/own]
