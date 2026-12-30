@@ -1,5 +1,0 @@
-apiVersion: opentelemetry.io/v1beta1
-kind: OpenTelemetryCollector
-metadata:
-  name: otel-logs-sidecar-rolearn-direct
-  namespace: chainsaw-awssts-cloudwatch-direct

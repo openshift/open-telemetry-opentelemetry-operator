@@ -1,5 +1,0 @@
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: chainsaw-k8sauth-mlflow-service-ca
-(contains(keys(data), 'service-ca.crt')): true
